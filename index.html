@@ -1,0 +1,1967 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Présentation — SQLAlchemy 2.0 &amp; Alembic (Persistance, Migrations &amp; Optimisation)</title>
+  <!-- Tailwind CSS Play CDN (nécessite Internet ; styles de repli CSS inclus ci-dessous) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Segoe UI', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            brand: {
+              indigo: '#6366f1',
+              sky: '#38bdf8',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              rose: '#f43f5e',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --bg-elev: rgba(255, 255, 255, 0.92);
+      --bg-code: #0f172a;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --border: rgba(15, 23, 42, 0.12);
+      --shadow: 0 20px 50px -20px rgba(15, 23, 42, 0.18);
+      --glow-1: rgba(99, 102, 241, 0.12);
+      --glow-2: rgba(16, 185, 129, 0.10);
+      --pill-bg: rgba(99, 102, 241, 0.10);
+      --pill-text: #4338ca;
+      --card-bg: rgba(255, 255, 255, 0.88);
+      --subtle-bg: rgba(241, 245, 249, 0.9);
+      --row-alt: rgba(15, 23, 42, 0.03);
+    }
+
+    html.dark {
+      --bg: #070d1b;
+      --bg-elev: rgba(15, 23, 42, 0.82);
+      --bg-code: #050914;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.16);
+      --shadow: 0 25px 60px -20px rgba(0, 0, 0, 0.65);
+      --glow-1: rgba(99, 102, 241, 0.22);
+      --glow-2: rgba(16, 185, 129, 0.15);
+      --pill-bg: rgba(99, 102, 241, 0.18);
+      --pill-text: #a5b4fc;
+      --card-bg: rgba(15, 23, 42, 0.78);
+      --subtle-bg: rgba(30, 41, 59, 0.55);
+      --row-alt: rgba(148, 163, 184, 0.05);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 65% 55% at 15% 10%, var(--glow-1), transparent 70%),
+        radial-gradient(ellipse 60% 50% at 85% 90%, var(--glow-2), transparent 70%);
+    }
+
+    .grid-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse at center, black 40%, transparent 90%);
+    }
+
+    /* Fallback structural helpers (if Tailwind CDN offline) */
+    .deck-header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 54px;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      background: var(--bg-elev);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .progress-track {
+      position: fixed;
+      top: 54px; left: 0; right: 0;
+      height: 3px;
+      z-index: 45;
+      background: rgba(148, 163, 184, 0.14);
+    }
+    .progress-bar {
+      height: 100%;
+      width: 6.66%;
+      background: linear-gradient(90deg, #6366f1, #38bdf8, #10b981);
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .deck-stage {
+      position: relative;
+      z-index: 10;
+      height: 100vh;
+      padding: 68px 24px 72px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .slide {
+      display: none;
+      width: 100%;
+      max-width: 1280px;
+      max-height: calc(100vh - 144px);
+      overflow-y: auto;
+      padding: 28px 34px;
+      border-radius: 20px;
+      background: var(--bg-elev);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+    }
+
+    .slide.active {
+      display: block;
+      animation: slideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.992); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .deck-footer {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 60px;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      background: var(--bg-elev);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+
+    .subtle-box {
+      background: var(--subtle-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: var(--pill-bg);
+      color: var(--pill-text);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+    }
+
+    .pill-emerald {
+      background: rgba(16, 185, 129, 0.14);
+      color: #10b981;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+    }
+    html:not(.dark) .pill-emerald { color: #047857; }
+
+    .pill-amber {
+      background: rgba(245, 158, 11, 0.14);
+      color: #f59e0b;
+      border: 1px solid rgba(245, 158, 11, 0.30);
+    }
+    html:not(.dark) .pill-amber { color: #b45309; }
+
+    .pill-rose {
+      background: rgba(244, 63, 94, 0.14);
+      color: #fb7185;
+      border: 1px solid rgba(244, 63, 94, 0.30);
+    }
+    html:not(.dark) .pill-rose { color: #be123c; }
+
+    .pill-sky {
+      background: rgba(56, 189, 248, 0.14);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.30);
+    }
+    html:not(.dark) .pill-sky { color: #0369a1; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--card-bg);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: #6366f1;
+      background: rgba(99, 102, 241, 0.12);
+      transform: translateY(-1px);
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      color: #fff;
+      border-color: transparent;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #818cf8, #6366f1);
+      color: #fff;
+    }
+
+    /* Code blocks with custom syntax highlighting */
+    pre.code {
+      margin: 0;
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: var(--bg-code);
+      color: #e2e8f0;
+      font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+      font-size: 12.2px;
+      line-height: 1.55;
+      overflow-x: auto;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    code.inline {
+      font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+      font-size: 0.88em;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(99, 102, 241, 0.14);
+      color: #818cf8;
+    }
+    html:not(.dark) code.inline { color: #4338ca; background: rgba(99, 102, 241, 0.10); }
+
+    .kw { color: #c084fc; font-weight: 600; }
+    .fn { color: #38bdf8; }
+    .cls { color: #fbbf24; }
+    .str { color: #34d399; }
+    .cm { color: #64748b; font-style: italic; }
+    .num { color: #fb7185; }
+    .dec { color: #a78bfa; }
+
+    /* Tables */
+    table.deck-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    table.deck-table th {
+      text-align: left;
+      padding: 9px 11px;
+      font-weight: 700;
+      border-bottom: 2px solid var(--border);
+      background: var(--subtle-bg);
+      color: var(--text);
+    }
+    table.deck-table td {
+      padding: 8px 11px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text);
+    }
+    table.deck-table tbody tr:nth-child(even) { background: var(--row-alt); }
+    table.deck-table tbody tr:last-child td { border-bottom: none; }
+
+    .muted { color: var(--text-muted); }
+
+    /* Slide dots */
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.35);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border: none;
+      padding: 0;
+    }
+    .dot.active {
+      width: 24px;
+      background: linear-gradient(90deg, #6366f1, #10b981);
+    }
+
+    /* Speaker notes drawer */
+    #notesDrawer {
+      position: fixed;
+      right: 20px;
+      bottom: 72px;
+      width: min(440px, calc(100vw - 40px));
+      max-height: 240px;
+      z-index: 50;
+      background: var(--bg-elev);
+      border: 1px solid rgba(99, 102, 241, 0.4);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      overflow-y: auto;
+      display: none;
+    }
+    #notesDrawer.open { display: block; animation: slideIn 0.2s ease; }
+
+    /* Overview Modal */
+    #overviewModal {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(2, 6, 23, 0.8);
+      backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+    }
+    #overviewModal.open { display: flex; }
+
+    /* Pool slots */
+    .pool-slot {
+      width: 34px; height: 34px;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--subtle-bg);
+      color: var(--text-muted);
+      transition: all 0.2s ease;
+    }
+    .pool-slot.used-perm {
+      background: rgba(99, 102, 241, 0.85);
+      color: #fff;
+      border-color: #818cf8;
+      box-shadow: 0 0 12px rgba(99, 102, 241, 0.45);
+    }
+    .pool-slot.used-over {
+      background: rgba(245, 158, 11, 0.85);
+      color: #fff;
+      border-color: #fbbf24;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.4);
+    }
+
+    /* Basic responsive grid fallbacks */
+    .g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 900px) {
+      .g2, .g3, .g4 { grid-template-columns: 1fr; }
+      .slide { padding: 20px 18px; }
+      .hide-sm { display: none !important; }
+    }
+
+    /* Print to PDF */
+    @media print {
+      @page { size: landscape; margin: 10mm; }
+      html, body { height: auto; overflow: visible; background: #fff !important; color: #0f172a !important; }
+      .deck-header, .deck-footer, .progress-track, #notesDrawer, #overviewModal, .ambient-bg, .grid-bg { display: none !important; }
+      .deck-stage { padding: 0; height: auto; display: block; }
+      .slide {
+        display: block !important;
+        max-width: none; max-height: none; overflow: visible;
+        page-break-after: always; break-after: page;
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+        background: #fff !important;
+        margin-bottom: 16px;
+        opacity: 1 !important; transform: none !important;
+      }
+      .slide:last-child { page-break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg"></div>
+  <div class="grid-bg"></div>
+
+  <!-- HEADER -->
+  <header class="deck-header">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-white text-sm" style="background:linear-gradient(135deg,#6366f1,#10b981);">SA</div>
+      <div class="leading-tight">
+        <div class="font-bold text-sm tracking-tight">SQLAlchemy 2.0 &amp; Alembic</div>
+        <div id="sectionLabel" class="text-[11px] muted hide-sm">Introduction &amp; Objectif</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span id="slideCounter" class="pill font-mono text-xs">01 / 15</span>
+      <button class="btn text-xs" onclick="toggleOverview()" title="Grille des slides (G)"><span>⊞</span><span class="hide-sm">Grille</span></button>
+      <button class="btn text-xs" onclick="toggleNotes()" title="Notes présentateur (N)"><span>📝</span><span class="hide-sm">Notes</span></button>
+      <button class="btn text-xs" onclick="toggleTheme()" id="themeBtn" title="Thème clair/sombre (T)"><span>☀️</span></button>
+      <button class="btn text-xs hide-sm" onclick="window.print()" title="Exporter / Imprimer en PDF"><span>🖨️</span>PDF</button>
+      <button class="btn text-xs hide-sm" onclick="toggleFullscreen()" title="Plein écran (F)"><span>⛶</span></button>
+    </div>
+  </header>
+
+  <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+
+  <!-- STAGE -->
+  <main class="deck-stage" id="stage">
+
+    <!-- ==================== SLIDE 1 : COUVERTURE ==================== -->
+    <section class="slide active" data-section="Introduction" data-title="Couverture &amp; Objectif" data-notes="Accueil (1 min). Présenter l'objectif : passer d'une simple écriture de requêtes à une maîtrise complète de la persistance (SQLAlchemy 2.0), des migrations sécurisées (Alembic) et des performances SQL. Préciser le fil rouge : des analogies régulières avec Laravel (Eloquent & Artisan) pour faciliter la compréhension.">
+      <div class="flex flex-col justify-between min-h-[430px] gap-6">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="pill">🐍 Python · SQLAlchemy 2.0</span>
+          <span class="pill pill-emerald">🛠️ Migrations · Alembic</span>
+          <span class="pill pill-amber">⚡ Analogies Laravel / Eloquent</span>
+          <span class="pill pill-sky">🎯 Support interactif</span>
+        </div>
+
+        <div class="space-y-4 my-2">
+          <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight leading-tight">
+            Persistance des données,<br/>
+            <span style="background:linear-gradient(90deg,#818cf8,#38bdf8,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent;">Migrations &amp; Optimisation SQL</span>
+          </h1>
+          <p class="text-lg muted max-w-3xl leading-relaxed">
+            <strong>Objectif :</strong> Maîtriser la persistance des données avec <strong>SQLAlchemy 2.0</strong> (ORM &amp; Core),
+            les migrations de bases de données avec <strong>Alembic</strong> et les mécanismes d'optimisation des accès aux données.
+          </p>
+        </div>
+
+        <div class="g3">
+          <div class="card">
+            <div class="text-indigo-400 font-bold text-xs uppercase tracking-wider mb-1">Partie 1 · Fondations</div>
+            <div class="font-semibold mb-1">ORM, Core &amp; Session</div>
+            <div class="text-xs muted">Data Mapper, syntaxe 2.0 (<code class="inline">Mapped</code>, <code class="inline">select()</code>), Unit of Work, Identity Map, <code class="inline">flush</code> vs <code class="inline">commit</code>.</div>
+          </div>
+          <div class="card">
+            <div class="text-sky-400 font-bold text-xs uppercase tracking-wider mb-1">Partie 2 · Performance</div>
+            <div class="font-semibold mb-1">Relations, Async &amp; SQL</div>
+            <div class="text-xs muted">N+1 (<code class="inline">selectinload</code> / <code class="inline">joinedload</code>), <code class="inline">AsyncSession</code>, Connection Pool, index, pagination &amp; <code class="inline">EXPLAIN ANALYZE</code>.</div>
+          </div>
+          <div class="card">
+            <div class="text-emerald-400 font-bold text-xs uppercase tracking-wider mb-1">Partie 3 · Évolution</div>
+            <div class="font-semibold mb-1">Migrations Alembic</div>
+            <div class="text-xs muted"><code class="inline">env.py</code>, <code class="inline">--autogenerate</code>, réversibilité, conflits de branches, Expand/Contract &amp; déploiement.</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t text-xs muted" style="border-color:var(--border);">
+          <span>Navigation : <kbd class="px-1.5 py-0.5 rounded border" style="border-color:var(--border);">←</kbd> <kbd class="px-1.5 py-0.5 rounded border" style="border-color:var(--border);">→</kbd> <kbd class="px-1.5 py-0.5 rounded border" style="border-color:var(--border);">Espace</kbd> · <kbd class="px-1.5 py-0.5 rounded border" style="border-color:var(--border);">G</kbd> Grille · <kbd class="px-1.5 py-0.5 rounded border" style="border-color:var(--border);">N</kbd> Notes · <kbd class="px-1.5 py-0.5 rounded border" style="border-color:var(--border);">F</kbd> Plein écran</span>
+          <button class="btn btn-primary" onclick="goToSlide(1)">Démarrer la présentation →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 2 : PLAN & ARCHITECTURE ==================== -->
+    <section class="slide" data-section="Introduction" data-title="Plan &amp; Vue d'ensemble" data-notes="Donner la carte mentale globale (1 min). Montrer la progression logique : Modéliser (1-4) → Gérer le cycle de vie (5-7) → Optimiser (8-10) → Faire évoluer le schéma en production (11-13) → Récapituler et tester (14-15).">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="pill mb-2">🗺️ Vue d'ensemble</span>
+          <h2 class="text-2xl md:text-3xl font-extrabold">Plan de la présentation</h2>
+        </div>
+        <span class="text-xs muted">15 slides · 4 démos interactives</span>
+      </div>
+
+      <div class="g2 mb-4">
+        <div class="card border-l-4" style="border-left-color:#6366f1;">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-bold text-lg text-indigo-400">1. SQLAlchemy 2.0 (ORM &amp; Core)</h3>
+            <span class="pill text-[11px]">Slides 03 → 10</span>
+          </div>
+          <ul class="space-y-2 text-sm">
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">03</span><span><strong>ORM vs Core</strong> — Deux couches complémentaires</span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">04</span><span><strong>Data Mapper vs Active Record</strong> &amp; syntaxe 2.0 (<code class="inline">Mapped</code>, <code class="inline">select()</code>)</span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">05</span><span><strong>Session</strong>, Unit of Work &amp; Identity Map</span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">06</span><span><strong>5 statuts, 3 paniers &amp; flush/commit</strong> <span class="pill pill-sky text-[10px] py-0 px-1.5">Interactif</span></span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">07</span><span><strong>Relations</strong> (1:1, 1:N, N:1, N:N), cascades &amp; transactions</span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">08</span><span><strong>Lazy / Eager &amp; N+1</strong> (<code class="inline">selectinload</code>, <code class="inline">joinedload</code>) <span class="pill pill-sky text-[10px] py-0 px-1.5">Interactif</span></span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">09</span><span><strong>AsyncSession &amp; Connection Pool</strong> <span class="pill pill-sky text-[10px] py-0 px-1.5">Interactif</span></span></li>
+            <li class="flex gap-2"><span class="font-mono text-indigo-400 font-bold">10</span><span><strong>Optimisation SQL</strong> : index, jointures, pagination, <code class="inline">EXPLAIN</code></span></li>
+          </ul>
+        </div>
+
+        <div class="flex flex-col gap-4">
+          <div class="card border-l-4" style="border-left-color:#10b981;">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-lg text-emerald-400">2. Migrations avec Alembic</h3>
+              <span class="pill pill-emerald text-[11px]">Slides 11 → 13</span>
+            </div>
+            <ul class="space-y-2 text-sm">
+              <li class="flex gap-2"><span class="font-mono text-emerald-400 font-bold">11</span><span><strong><code class="inline">env.py</code>, <code class="inline">alembic_version</code> &amp; <code class="inline">--autogenerate</code></strong> (limites &amp; nommage)</span></li>
+              <li class="flex gap-2"><span class="font-mono text-emerald-400 font-bold">12</span><span><strong>Réversibilité, data migrations &amp; conflits</strong> <span class="pill pill-sky text-[10px] py-0 px-1.5">SVG</span></span></li>
+              <li class="flex gap-2"><span class="font-mono text-emerald-400 font-bold">13</span><span><strong>Migrations risquées</strong> (Expand/Contract, verrous) &amp; <strong>déploiement</strong></span></li>
+            </ul>
+          </div>
+
+          <div class="card border-l-4" style="border-left-color:#f59e0b;">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="font-bold text-base text-amber-400">3. Synthèse &amp; Évaluation</h3>
+              <span class="pill pill-amber text-[11px]">Slides 14 → 15</span>
+            </div>
+            <ul class="space-y-2 text-sm">
+              <li class="flex gap-2"><span class="font-mono text-amber-400 font-bold">14</span><span><strong>Tableau comparatif complet</strong> SQLAlchemy / Alembic vs Laravel</span></li>
+              <li class="flex gap-2"><span class="font-mono text-amber-400 font-bold">15</span><span><strong>Bonnes pratiques &amp; Quiz interactif</strong> (6 questions)</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="subtle-box flex flex-wrap items-center gap-3 text-xs">
+        <span class="pill pill-amber">💡 Fil rouge</span>
+        <span>Chaque notion est comparée à son équivalent dans <strong>Laravel (Eloquent / Query Builder / Artisan)</strong> pour ancrer les concepts par analogie.</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 3 : ORM VS CORE ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="ORM vs Core" data-notes="Insister sur le fait que l'ORM est construit AU-DESSUS de Core — ce ne sont pas deux concurrents, mais deux niveaux d'abstraction qu'on peut mélanger dans le même projet (ex. ORM pour le métier, Core pour les inserts massifs / reporting). Analogie Laravel : DB::table() vs Eloquent Model.">
+      <div class="mb-4">
+        <span class="pill mb-2">1.1 · Architecture en deux couches</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">SQLAlchemy ORM vs SQLAlchemy Core</h2>
+      </div>
+
+      <div class="card mb-4 overflow-x-auto">
+        <table class="deck-table">
+          <thead>
+            <tr>
+              <th>Critère</th>
+              <th class="text-sky-400">SQLAlchemy Core</th>
+              <th class="text-indigo-400">SQLAlchemy ORM</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Abstraction</strong></td>
+              <td>Orienté <strong>schéma / SQL</strong> (Expression Language, <code class="inline">Table</code>, <code class="inline">MetaData</code>)</td>
+              <td>Orienté <strong>objet / domaine</strong> (construit <em>par-dessus Core</em>)</td>
+            </tr>
+            <tr>
+              <td><strong>Unité manipulée</strong></td>
+              <td>Lignes (<code class="inline">Row</code>) et tuples de colonnes</td>
+              <td>Instances Python (<code class="inline">User</code>, <code class="inline">Order</code>) suivies en mémoire</td>
+            </tr>
+            <tr>
+              <td><strong>Point d'entrée</strong></td>
+              <td><code class="inline">engine.connect()</code> → <code class="inline">conn.execute(stmt)</code></td>
+              <td><code class="inline">Session(engine)</code> → <code class="inline">session.scalars(stmt)</code></td>
+            </tr>
+            <tr>
+              <td><strong>Cas d'usage idéal</strong></td>
+              <td>Imports/exports massifs, reporting, ETL, migrations, SQL fin</td>
+              <td>Logique métier CRUD, relations complexes, cycle de vie transactionnel</td>
+            </tr>
+            <tr>
+              <td><strong>Analogie Laravel</strong></td>
+              <td><span class="pill pill-amber text-[11px]"><code class="inline">DB::table('users')</code> / Query Builder</span></td>
+              <td><span class="pill pill-amber text-[11px]">Modèles <strong>Eloquent</strong> (<code class="inline">User::where(...)</code>)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="g2">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs font-bold text-sky-400">
+            <span>🧱 Core — Table &amp; SQL Expression Language</span>
+            <span class="muted">Plus léger · contrôle SQL fin</span>
+          </div>
+          <pre class="code"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> MetaData, Table, Column, Integer, String, insert, select
+
+meta = <span class="cls">MetaData</span>()
+users = <span class="cls">Table</span>(<span class="str">"users"</span>, meta,
+    <span class="cls">Column</span>(<span class="str">"id"</span>, <span class="cls">Integer</span>, primary_key=<span class="kw">True</span>),
+    <span class="cls">Column</span>(<span class="str">"email"</span>, <span class="cls">String</span>(<span class="num">255</span>), nullable=<span class="kw">False</span>),
+)
+
+<span class="kw">with</span> engine.<span class="fn">connect</span>() <span class="kw">as</span> conn:
+    conn.<span class="fn">execute</span>(<span class="fn">insert</span>(users).<span class="fn">values</span>(email=<span class="str">"ali@ex.com"</span>))
+    rows = conn.<span class="fn">execute</span>(<span class="fn">select</span>(users.c.id, users.c.email)).<span class="fn">all</span>()
+    conn.<span class="fn">commit</span>()  <span class="cm"># SQLAlchemy 2.0 : commit explicite</span></pre>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs font-bold text-indigo-400">
+            <span>🧩 ORM — Classes Python &amp; Session</span>
+            <span class="muted">Productif · Unit of Work</span>
+          </div>
+          <pre class="code"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> select
+<span class="kw">from</span> sqlalchemy.orm <span class="kw">import</span> Session
+
+<span class="kw">with</span> <span class="cls">Session</span>(engine) <span class="kw">as</span> session:
+    user = <span class="cls">User</span>(email=<span class="str">"ali@ex.com"</span>)
+    session.<span class="fn">add</span>(user)
+    session.<span class="fn">commit</span>()
+
+    <span class="cm"># Même fonction select() unifiée en 2.0 !</span>
+    stmt = <span class="fn">select</span>(<span class="cls">User</span>).<span class="fn">where</span>(<span class="cls">User</span>.email == <span class="str">"ali@ex.com"</span>)
+    ali = session.<span class="fn">scalars</span>(stmt).<span class="fn">first</span>()</pre>
+        </div>
+      </div>
+
+      <div class="mt-3 subtle-box text-xs flex items-center gap-2">
+        <span class="font-bold text-emerald-400">À retenir :</span>
+        <span>Dans SQLAlchemy 2.0, on peut <strong>mixer Core et ORM</strong> dans la même <code class="inline">Session</code> (ex. <code class="inline">session.execute(insert(User), list_of_dicts)</code> pour des chargements rapides).</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 4 : DATA MAPPER VS ACTIVE RECORD & 2.0 ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="Data Mapper vs Active Record &amp; 2.0" data-notes="Expliquer pourquoi SQLAlchemy sépare le modèle métier de la base (Data Mapper) contrairement à Eloquent ($user->save()). Présenter les 3 piliers de SQLAlchemy 2.0 : DeclarativeBase, Mapped/mapped_column (typage statique Mypy/Pyright), et select() unifié.">
+      <div class="mb-4">
+        <span class="pill mb-2">1.2 · Patterns &amp; Syntaxe moderne</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Data Mapper vs Active Record &amp; SQLAlchemy 2.0</h2>
+      </div>
+
+      <div class="g2 mb-4">
+        <div class="card border-t-4" style="border-top-color:#6366f1;">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-indigo-400">Data Mapper — SQLAlchemy</h3>
+            <span class="pill text-[11px]">Responsabilités séparées</span>
+          </div>
+          <p class="text-xs muted mb-3">Le modèle ne connaît pas la base de données. C'est la <strong><code class="inline">Session</code></strong> qui assure la persistance.</p>
+          <pre class="code"><span class="cm"># Le modèle est une classe de données pure</span>
+user = <span class="cls">User</span>(email=<span class="str">"sara@ex.com"</span>)
+
+<span class="cm"># La Session orchestre la sauvegarde</span>
+session.<span class="fn">add</span>(user)
+session.<span class="fn">commit</span>()</pre>
+          <div class="mt-2 text-xs text-emerald-400">✓ Testabilité, découplage domaine/BD, batching via Unit of Work.</div>
+        </div>
+
+        <div class="card border-t-4" style="border-top-color:#f59e0b;">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-amber-400">Active Record — Laravel Eloquent</h3>
+            <span class="pill pill-amber text-[11px]">Modèle = Ligne BD</span>
+          </div>
+          <p class="text-xs muted mb-3">Chaque instance porte directement ses méthodes SQL (<code class="inline">save()</code>, <code class="inline">delete()</code>, <code class="inline">update()</code>).</p>
+          <pre class="code"><span class="cm">// PHP — Laravel Eloquent</span>
+$user = <span class="kw">new</span> <span class="cls">User</span>([<span class="str">'email'</span> =&gt; <span class="str">'sara@ex.com'</span>]);
+
+<span class="cm">// Le modèle s'enregistre lui-même en BD</span>
+$user-&gt;<span class="fn">save</span>();
+$user-&gt;<span class="fn">delete</span>();</pre>
+          <div class="mt-2 text-xs text-amber-400">✓ Très rapide à écrire pour du CRUD simple, couplage fort au schéma.</div>
+        </div>
+      </div>
+
+      <div class="g2">
+        <div class="card">
+          <h3 class="font-bold text-sm mb-2 text-sky-400">✨ Les 3 nouveautés phares de SQLAlchemy 2.0</h3>
+          <ul class="space-y-2 text-xs leading-relaxed">
+            <li><strong>1. <code class="inline">DeclarativeBase</code></strong> — Remplace l'ancien <code class="inline">declarative_base()</code>, avec meilleur support IDE et typage.</li>
+            <li><strong>2. <code class="inline">Mapped[T]</code> &amp; <code class="inline">mapped_column()</code></strong> — Remplace <code class="inline">Column(...)</code> : le type SQL et la nullabilité sont déduits du type Python (<code class="inline">str | None</code> → <code class="inline">NULL</code>, <code class="inline">str</code> → <code class="inline">NOT NULL</code> ; <code class="inline">nullable=...</code> explicite prioritaire).</li>
+            <li><strong>3. <code class="inline">select()</code> unifié</strong> — Remplace l'ancien <code class="inline">session.query(User)</code>. Exécuté via <code class="inline">session.scalars(stmt)</code> (objets ORM) ou <code class="inline">session.execute(stmt)</code> (lignes <code class="inline">Row</code>).</li>
+          </ul>
+          <div class="mt-3 p-2 rounded-lg text-[11px] bg-rose-500/10 border border-rose-500/30">
+            <strong>Avant (1.x legacy) :</strong> <code class="inline">session.query(User).filter_by(id=1).first()</code><br/>
+            <strong>Maintenant (2.0) :</strong> <code class="inline">session.scalars(select(User).where(User.id == 1)).first()</code>
+          </div>
+        </div>
+
+        <pre class="code"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> String, select
+<span class="kw">from</span> sqlalchemy.orm <span class="kw">import</span> DeclarativeBase, Mapped, mapped_column
+
+<span class="kw">class</span> <span class="cls">Base</span>(<span class="cls">DeclarativeBase</span>):
+    <span class="kw">pass</span>
+
+<span class="kw">class</span> <span class="cls">User</span>(<span class="cls">Base</span>):
+    __tablename__ = <span class="str">"users"</span>
+
+    id: <span class="cls">Mapped</span>[<span class="cls">int</span>] = <span class="fn">mapped_column</span>(primary_key=<span class="kw">True</span>)
+    email: <span class="cls">Mapped</span>[<span class="cls">str</span>] = <span class="fn">mapped_column</span>(<span class="cls">String</span>(<span class="num">255</span>), unique=<span class="kw">True</span>)
+    bio: <span class="cls">Mapped</span>[<span class="cls">str</span> | <span class="kw">None</span>]  <span class="cm"># NULL autorisé automatiquement</span>
+
+<span class="cm"># Requête 2.0 unifiée (typée &amp; autocomplétée)</span>
+stmt = <span class="fn">select</span>(<span class="cls">User</span>).<span class="fn">where</span>(<span class="cls">User</span>.email == <span class="str">"ali@ex.com"</span>)
+users = session.<span class="fn">scalars</span>(stmt).<span class="fn">all</span>()   <span class="cm"># list[User]</span>
+rows  = session.<span class="fn">execute</span>(stmt).<span class="fn">all</span>()   <span class="cm"># list[Row[tuple[User]]]</span></pre>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 5 : SESSION, UNIT OF WORK, IDENTITY MAP ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="Session, Unit of Work &amp; Identity Map" data-notes="Point clé souvent mal compris : l'Identity Map n'est PAS un cache de requêtes SQL ! session.get(User, 1) vérifie la map d'abord (0 SQL), alors que select(User).where(...) exécute toujours le SQL puis réutilise l'instance existante. L'Unit of Work évite les erreurs de clés étrangères grâce au tri topologique.">
+      <div class="mb-4">
+        <span class="pill mb-2">1.3 · Cerveau de la persistance</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Session, Unit of Work &amp; Identity Map</h2>
+      </div>
+
+      <div class="g3 mb-4">
+        <div class="card border-t-4" style="border-top-color:#6366f1;">
+          <h3 class="font-bold text-indigo-400 mb-1">1. La <code class="inline">Session</code></h3>
+          <p class="text-xs muted mb-2">Espace de travail tampon et transactionnel entre Python et la base.</p>
+          <ul class="text-xs space-y-1.5">
+            <li>• Ouvre une transaction dès la 1re opération (<em>autobegin</em>).</li>
+            <li>• Stocke les objets chargés et suit chaque modification d'attribut.</li>
+            <li>• Doit être créée <strong>par requête HTTP / tâche</strong> (jamais globale partagée).</li>
+          </ul>
+        </div>
+
+        <div class="card border-t-4" style="border-top-color:#38bdf8;">
+          <h3 class="font-bold text-sky-400 mb-1">2. Unit of Work</h3>
+          <p class="text-xs muted mb-2">Chef d'orchestre interne exécuté au <code class="inline">flush()</code> / <code class="inline">commit()</code>.</p>
+          <ul class="text-xs space-y-1.5">
+            <li>• <strong>Tri topologique :</strong> insère le parent <code class="inline">User</code> <em>avant</em> l'enfant <code class="inline">Order</code> même ajoutés dans le désordre.</li>
+            <li>• <strong>Regroupement (batching) :</strong> émet les <code class="inline">INSERT</code>/<code class="inline">UPDATE</code>/<code class="inline">DELETE</code> en bloc dans la transaction.</li>
+            <li>• Laravel Eloquent n'a pas d'Unit of Work natif.</li>
+          </ul>
+        </div>
+
+        <div class="card border-t-4" style="border-top-color:#10b981;">
+          <h3 class="font-bold text-emerald-400 mb-1">3. Identity Map</h3>
+          <p class="text-xs muted mb-2">Dictionnaire <code class="inline">session.identity_map</code> indexé par <code class="inline">(Classe, clé_primaire)</code>.</p>
+          <ul class="text-xs space-y-1.5">
+            <li>• Garantit <strong>1 seule instance Python</strong> par ligne dans la session.</li>
+            <li>• Utilise des références faibles (<em>weak refs</em>) par défaut.</li>
+            <li>• <strong class="text-rose-400">Piège :</strong> ce n'est <strong>pas</strong> un cache global de requêtes !</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="g2">
+        <div>
+          <div class="text-xs font-bold text-sky-400 mb-1.5">Unit of Work : ordre automatique des clés étrangères</div>
+          <pre class="code">user = <span class="cls">User</span>(name=<span class="str">"Ali"</span>)
+order = <span class="cls">Order</span>(total=<span class="num">120</span>, user=user)
+
+<span class="cm"># Enfant ajouté volontairement AVANT le parent</span>
+session.<span class="fn">add</span>(order)
+session.<span class="fn">add</span>(user)
+
+<span class="cm"># Unit of Work réordonne tout seul au flush() :</span>
+<span class="cm"># 1. INSERT INTO users ...  (récupère id)</span>
+<span class="cm"># 2. INSERT INTO orders ... (injecte user_id)</span>
+session.<span class="fn">flush</span>()</pre>
+        </div>
+
+        <div>
+          <div class="text-xs font-bold text-emerald-400 mb-1.5">Identity Map : <code class="inline">session.get()</code> vs <code class="inline">select()</code></div>
+          <pre class="code"><span class="cm"># 1re lecture : exécute SELECT ... WHERE id = 1</span>
+u1 = session.<span class="fn">get</span>(<span class="cls">User</span>, <span class="num">1</span>)
+
+<span class="cm"># 2e lecture par PK : 0 SQL ! Lu dans identity_map</span>
+u2 = session.<span class="fn">get</span>(<span class="cls">User</span>, <span class="num">1</span>)
+<span class="fn">print</span>(u1 <span class="kw">is</span> u2)  <span class="cm"># True (même objet en RAM)</span>
+
+u1.name = <span class="str">"Ali Modifié"</span>  <span class="cm"># RAM seulement (panier dirty)</span>
+<span class="fn">print</span>(u2.name)           <span class="cm"># "Ali Modifié"</span>
+
+<span class="cm"># Attention : select() renvoie TOUJOURS le SQL à la BD,</span>
+<span class="cm"># puis réutilise u1 déjà présent dans identity_map.</span></pre>
+        </div>
+      </div>
+
+      <div class="mt-3 subtle-box text-xs flex flex-wrap gap-2 items-center">
+        <span class="pill pill-amber">Analogie Laravel</span>
+        <span>Eloquent ne possède ni <em>Unit of Work</em> ni <em>Identity Map</em> par défaut : charger deux fois la même ligne crée deux objets distincts en mémoire PHP, et l'ordre des <code class="inline">$model-&gt;save()</code> reste manuel.</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 6 : STATUTS, PANIERS & FLUSH VS COMMIT (INTERACTIF) ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="Statuts, Paniers &amp; flush() vs commit()" data-notes="Démo interactive ! Faire cliquer étape par étape : 1) User() -> transient. 2) session.add() -> pending + panier new. 3) flush() -> INSERT SQL, panier new vide, statut persistent, id=7 visible dans cette session seulement. 4) u.name='...' -> panier dirty. 5) delete() -> panier deleted. 6) flush() -> DELETE SQL, panier vide, statut deleted. 7) rollback() ou commit().">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <span class="pill mb-1">1.3 bis · Démo interactive</span>
+          <h2 class="text-2xl font-extrabold">5 statuts, 3 paniers &amp; <code class="inline">flush()</code> vs <code class="inline">commit()</code></h2>
+        </div>
+        <button class="btn text-xs" onclick="simReset()">↺ Réinitialiser</button>
+      </div>
+
+      <div class="grid gap-3" style="grid-template-columns: 1.15fr 1fr;">
+        <!-- Simulateur interactif -->
+        <div class="card space-y-3">
+          <div class="text-xs font-bold uppercase tracking-wider text-indigo-400">Simulateur de cycle de vie</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button class="btn text-xs" id="btnCreate" onclick="simAction('create')">1. User("Ali")</button>
+            <button class="btn text-xs" id="btnAdd" onclick="simAction('add')">2. session.add()</button>
+            <button class="btn text-xs" id="btnModify" onclick="simAction('modify')">3. u.name = "Modifié"</button>
+            <button class="btn text-xs" id="btnDelete" onclick="simAction('delete')">4. session.delete()</button>
+            <button class="btn btn-primary text-xs" id="btnFlush" onclick="simAction('flush')">⚡ session.flush()</button>
+            <button class="btn text-xs" style="background:rgba(16,185,129,0.2);border-color:#10b981;" id="btnCommit" onclick="simAction('commit')">✅ session.commit()</button>
+            <button class="btn text-xs" style="background:rgba(244,63,94,0.18);border-color:#f43f5e;" id="btnRollback" onclick="simAction('rollback')">↩ session.rollback()</button>
+            <button class="btn text-xs" id="btnClose" onclick="simAction('close')">🔒 session.close()</button>
+          </div>
+
+          <div class="g2" style="gap:10px;">
+            <div class="subtle-box">
+              <div class="text-[11px] muted mb-1">Statut objet (<code class="inline">inspect(u)</code>)</div>
+              <div id="simStatus" class="font-mono font-bold text-lg text-slate-400">inexistant</div>
+              <div id="simObjData" class="text-[11px] font-mono muted mt-1">—</div>
+            </div>
+            <div class="subtle-box">
+              <div class="text-[11px] muted mb-1">État en Base de données</div>
+              <div id="simDbState" class="font-bold text-sm">Aucune ligne</div>
+              <div id="simDbVis" class="text-[11px] muted mt-1">—</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-[11px] muted mb-1.5">Les 3 paniers de la <code class="inline">Session</code> (boîte d'envoi <strong>avant</strong> <code class="inline">flush()</code>)</div>
+            <div class="g3" style="gap:8px;">
+              <div id="basketNew" class="subtle-box text-center text-xs"><div class="font-mono font-bold">session.new</div><div class="muted text-[11px] mt-0.5">vide</div></div>
+              <div id="basketDirty" class="subtle-box text-center text-xs"><div class="font-mono font-bold">session.dirty</div><div class="muted text-[11px] mt-0.5">vide</div></div>
+              <div id="basketDeleted" class="subtle-box text-center text-xs"><div class="font-mono font-bold">session.deleted</div><div class="muted text-[11px] mt-0.5">vide</div></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-[11px] muted mb-1">Journal SQL généré</div>
+            <pre id="simLog" class="code text-[11px]" style="min-height:66px;max-height:92px;"># Clique sur "1. User(&quot;Ali&quot;)" pour commencer...</pre>
+          </div>
+        </div>
+
+        <!-- Synthèse claire -->
+        <div class="flex flex-col gap-3">
+          <div class="card">
+            <div class="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2">Rappel : <code class="inline">flush()</code> vs <code class="inline">commit()</code></div>
+            <table class="deck-table text-xs">
+              <thead><tr><th>Action</th><th>Côté Session</th><th>Côté BD</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><strong><code class="inline">flush()</code></strong><br/><span class="muted text-[10px]">(auto avant select/commit)</span></td>
+                  <td>Vide <code class="inline">new/dirty/deleted</code> ; reçoit les <code class="inline">id</code> ; <code class="inline">pending → persistent</code>.</td>
+                  <td>SQL exécuté dans la transaction ouverte, généralement visible par <em>cette session seule</em>. <strong>Annulable !</strong></td>
+                </tr>
+                <tr>
+                  <td><strong><code class="inline">commit()</code></strong></td>
+                  <td>Appelle <code class="inline">flush()</code> ; expire les attributs par défaut ; <code class="inline">deleted → detached</code>.</td>
+                  <td>Validation <strong>définitive</strong> et visible par tous.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card text-xs space-y-1.5">
+            <div class="font-bold text-amber-400 mb-1">Les 5 statuts officiels d'un objet</div>
+            <div><code class="inline">transient</code> — créé en Python, inconnu de la session et de la BD.</div>
+            <div><code class="inline">pending</code> — après <code class="inline">session.add()</code>, pas encore envoyé en BD.</div>
+            <div><code class="inline">persistent</code> — dans la session <strong>et</strong> lié à une ligne en BD.</div>
+            <div><code class="inline">deleted</code> — <code class="inline">DELETE</code> envoyé au <code class="inline">flush()</code>, transaction en cours.</div>
+            <div><code class="inline">detached</code> — retiré de la session (<code class="inline">close()</code> / <code class="inline">expunge()</code> / post-<code class="inline">commit()</code> d'un supprimé).</div>
+          </div>
+
+          <div class="subtle-box text-[11px]">
+            <strong>💡 Analogie Laravel :</strong> <code class="inline">flush()</code> ≈ <code class="inline">$user-&gt;save()</code> dans <code class="inline">DB::beginTransaction()</code> avant <code class="inline">DB::commit()</code>. En cas d'<code class="inline">IntegrityError</code> au <code class="inline">flush()</code>, un <code class="inline">session.rollback()</code> est obligatoire pour réutiliser la session.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 7 : RELATIONS, CASCADES & TRANSACTIONS ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="Relations, Cascades &amp; Transactions" data-notes="Règle simple pour Laravelistes : une seule fonction relationship(). C'est le type Mapped[...] qui remplace hasOne, hasMany, belongsTo, belongsToMany. back_populates synchronise les 2 côtés en mémoire (préféré à backref legacy). Sur les cascades, recommander les deux niveaux (ondelete='CASCADE' côté enfant + cascade='all, delete-orphan', passive_deletes=True côté parent).">
+      <div class="mb-3">
+        <span class="pill mb-1">1.4 · Modélisation relationnelle</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Relations, Cascades &amp; Transactions</h2>
+      </div>
+
+      <div class="g2 mb-3">
+        <div class="space-y-3">
+          <div class="card overflow-x-auto">
+            <div class="text-xs font-bold text-indigo-400 mb-2">Une seule fonction <code class="inline">relationship()</code> — <code class="inline">Mapped[...]</code> fixe la cardinalité</div>
+            <table class="deck-table text-xs">
+              <thead><tr><th>Laravel</th><th>Type</th><th>SQLAlchemy 2.0</th></tr></thead>
+              <tbody>
+                <tr><td><code class="inline">hasOne</code></td><td><strong>1:1</strong></td><td><code class="inline">Mapped[Profile | None]</code> + <code class="inline">unique=True</code> sur FK</td></tr>
+                <tr><td><code class="inline">hasMany</code></td><td><strong>1:N</strong></td><td><code class="inline">Mapped[list[Order]]</code></td></tr>
+                <tr><td><code class="inline">belongsTo</code></td><td><strong>N:1</strong></td><td><code class="inline">Mapped[User]</code> + <code class="inline">ForeignKey</code></td></tr>
+                <tr><td><code class="inline">belongsToMany</code></td><td><strong>N:N</strong></td><td><code class="inline">Mapped[list[Role]]</code> + <code class="inline">secondary=table</code></td></tr>
+              </tbody>
+            </table>
+            <div class="mt-2 text-[11px] muted"><strong><code class="inline">back_populates</code></strong> (recommandé) : câble de synchro bidirectionnel déclaré sur les 2 modèles. Remplace <code class="inline">backref</code> (legacy, sans typage explicite).</div>
+          </div>
+
+          <div class="card text-xs space-y-1.5">
+            <div class="font-bold text-rose-400">Cascades (sans cascade, la FK passe à <code class="inline">NULL</code> par défaut)</div>
+            <div>• <strong>Recommandé (les 2 côtés) :</strong> enfant <code class="inline">ForeignKey("users.id", ondelete="CASCADE")</code> (≈ <code class="inline">-&gt;cascadeOnDelete()</code>) + parent <code class="inline">cascade="all, delete-orphan", passive_deletes=True</code>.</div>
+            <div>• <strong>Parent seul :</strong> ORM charge puis supprime les enfants (<code class="inline">SELECT</code> + <code class="inline">DELETE</code>).</div>
+            <div>• <strong>À éviter :</strong> <code class="inline">passive_deletes=True</code> <em>sans</em> <code class="inline">ondelete="CASCADE"</code> côté enfant !</div>
+            <div class="pt-1 text-[11px] muted">Nécessite des clés étrangères actives côté BD (ex. InnoDB sous MySQL, <code class="inline">PRAGMA foreign_keys=ON</code> sous SQLite).</div>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <pre class="code"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> Table, Column, ForeignKey
+<span class="kw">from</span> sqlalchemy.orm <span class="kw">import</span> Mapped, mapped_column, relationship
+
+user_roles = <span class="cls">Table</span>(<span class="str">"user_roles"</span>, <span class="cls">Base</span>.metadata,
+    <span class="cls">Column</span>(<span class="str">"user_id"</span>, <span class="cls">ForeignKey</span>(<span class="str">"users.id"</span>), primary_key=<span class="kw">True</span>),
+    <span class="cls">Column</span>(<span class="str">"role_id"</span>, <span class="cls">ForeignKey</span>(<span class="str">"roles.id"</span>), primary_key=<span class="kw">True</span>),
+)
+
+<span class="kw">class</span> <span class="cls">User</span>(<span class="cls">Base</span>):
+    __tablename__ = <span class="str">"users"</span>
+    id: <span class="cls">Mapped</span>[<span class="cls">int</span>] = <span class="fn">mapped_column</span>(primary_key=<span class="kw">True</span>)
+    profile: <span class="cls">Mapped</span>[<span class="str">"Profile"</span> | <span class="kw">None</span>] = <span class="fn">relationship</span>(back_populates=<span class="str">"user"</span>)
+    orders: <span class="cls">Mapped</span>[<span class="cls">list</span>[<span class="str">"Order"</span>]] = <span class="fn">relationship</span>(
+        back_populates=<span class="str">"user"</span>,
+        cascade=<span class="str">"all, delete-orphan"</span>,
+        passive_deletes=<span class="kw">True</span>,
+    )
+    roles: <span class="cls">Mapped</span>[<span class="cls">list</span>[<span class="str">"Role"</span>]] = <span class="fn">relationship</span>(
+        secondary=user_roles, back_populates=<span class="str">"users"</span>
+    )
+
+<span class="kw">class</span> <span class="cls">Order</span>(<span class="cls">Base</span>):
+    __tablename__ = <span class="str">"orders"</span>
+    id: <span class="cls">Mapped</span>[<span class="cls">int</span>] = <span class="fn">mapped_column</span>(primary_key=<span class="kw">True</span>)
+    user_id: <span class="cls">Mapped</span>[<span class="cls">int</span>] = <span class="fn">mapped_column</span>(
+        <span class="cls">ForeignKey</span>(<span class="str">"users.id"</span>, ondelete=<span class="str">"CASCADE"</span>)
+    )
+    user: <span class="cls">Mapped</span>[<span class="str">"User"</span>] = <span class="fn">relationship</span>(back_populates=<span class="str">"orders"</span>)</pre>
+
+          <div class="subtle-box">
+            <div class="text-xs font-bold text-emerald-400 mb-1">Transactions tout-ou-rien (≈ <code class="inline">DB::transaction()</code>)</div>
+            <pre class="code text-[11.5px]"><span class="kw">with</span> <span class="cls">Session</span>(engine) <span class="kw">as</span> session:
+    <span class="kw">with</span> session.<span class="fn">begin</span>():  <span class="cm"># commit auto si OK, rollback auto si erreur</span>
+        sender.balance -= <span class="num">100</span>
+        receiver.balance += <span class="num">100</span></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 8 : LAZY/EAGER & N+1 (INTERACTIF) ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="Lazy/Eager &amp; Problème N+1" data-notes="Règle d'or en 1 phrase : regarde Mapped[...]. Liste (1:N, N:N) -> selectinload(). Objet seul (N:1, 1:1) -> joinedload(). Montrer le simulateur avec 100 puis 600 auteurs : selectinload découpe les clés par lots de 500 IDs maximum ! Expliquer pourquoi on évite joinedload sur les listes : duplication + produit cartésien (10x10 = 100 lignes vs 21).">
+      <div class="mb-3">
+        <span class="pill mb-1">1.5 · Optimisation des relations</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Chargement Lazy / Eager &amp; Problème N+1</h2>
+      </div>
+
+      <div class="g2 mb-3">
+        <!-- Règles & Tableau -->
+        <div class="space-y-3">
+          <div class="card overflow-x-auto">
+            <table class="deck-table text-xs">
+              <thead><tr><th>Relation (<code class="inline">Mapped</code>)</th><th>Stratégie</th><th>SQL généré</th><th>Piège / Note</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td>Défaut (<code class="inline">lazy="select"</code>)</td>
+                  <td><span class="pill pill-rose text-[10px]">Lazy · N+1</span></td>
+                  <td><code class="inline">1 + N</code> requêtes</td>
+                  <td>Lent en boucle ; bloqué en async (<code class="inline">MissingGreenlet</code>)</td>
+                </tr>
+                <tr>
+                  <td><code class="inline">list[...]</code> (<strong>1:N, N:N</strong>)</td>
+                  <td><span class="pill pill-emerald text-[10px]">selectinload()</span></td>
+                  <td><code class="inline">WHERE id IN (...)</code> (lots de 500)</td>
+                  <td>Pas de doublons parent · ≈ <code class="inline">with()</code> Laravel</td>
+                </tr>
+                <tr>
+                  <td>Objet seul (<strong>N:1, 1:1</strong>)</td>
+                  <td><span class="pill pill-sky text-[10px]">joinedload()</span></td>
+                  <td>1 seule (<code class="inline">LEFT OUTER JOIN</code>)</td>
+                  <td>Sur liste : impose <strong><code class="inline">.unique()</code></strong> &amp; produit cartésien</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <pre class="code text-[11.5px]"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> select
+<span class="kw">from</span> sqlalchemy.orm <span class="kw">import</span> selectinload, joinedload, raiseload
+
+<span class="cm"># ✅ Liste (1:N) → selectinload : généralement 2 requêtes</span>
+stmt = <span class="fn">select</span>(<span class="cls">Author</span>).<span class="fn">options</span>(<span class="fn">selectinload</span>(<span class="cls">Author</span>.books))
+authors = session.<span class="fn">scalars</span>(stmt).<span class="fn">all</span>()
+
+<span class="cm"># ✅ Objet seul (N:1) → joinedload : 1 seule requête (JOIN)</span>
+stmt = <span class="fn">select</span>(<span class="cls">Book</span>).<span class="fn">options</span>(<span class="fn">joinedload</span>(<span class="cls">Book</span>.author))
+books = session.<span class="fn">scalars</span>(stmt).<span class="fn">all</span>()
+
+<span class="cm"># ⚠️ joinedload sur liste → .unique() obligatoire !</span>
+stmt = <span class="fn">select</span>(<span class="cls">Author</span>).<span class="fn">options</span>(<span class="fn">joinedload</span>(<span class="cls">Author</span>.books))
+authors = session.<span class="fn">scalars</span>(stmt).<span class="fn">unique</span>().<span class="fn">all</span>()
+
+<span class="cm"># 🛡️ Garde-fou : interdit tout lazy load accidentel</span>
+stmt = <span class="fn">select</span>(<span class="cls">Order</span>).<span class="fn">options</span>(<span class="fn">joinedload</span>(<span class="cls">Order</span>.items), <span class="fn">raiseload</span>(<span class="str">"*"</span>))</pre>
+        </div>
+
+        <!-- Simulateur interactif N+1 -->
+        <div class="card space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Simulateur N+1 vs Eager Loading</div>
+            <span class="pill pill-sky text-[10px]">Interactif</span>
+          </div>
+
+          <div class="g2" style="gap:10px;">
+            <div>
+              <label class="text-xs muted flex justify-between"><span>Auteurs (N)</span><strong id="nVal" class="text-indigo-400 font-mono">100</strong></label>
+              <input id="nRange" type="range" min="1" max="1200" value="100" oninput="updateN1()" class="w-full accent-indigo-500 mt-1"/>
+            </div>
+            <div>
+              <label class="text-xs muted flex justify-between"><span>Livres / auteur (M)</span><strong id="mVal" class="text-emerald-400 font-mono">5</strong></label>
+              <input id="mRange" type="range" min="1" max="15" value="5" oninput="updateN1()" class="w-full accent-emerald-500 mt-1"/>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            <div>
+              <div class="flex justify-between mb-1"><span class="font-bold text-rose-400">❌ Lazy loading (1 + N)</span><span id="lazyStats" class="font-mono font-bold text-rose-400">101 requêtes</span></div>
+              <div class="w-full h-3 rounded-full overflow-hidden" style="background:var(--subtle-bg);"><div id="lazyBar" class="h-full bg-rose-500 transition-all duration-300" style="width:100%;"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="font-bold text-emerald-400">✅ selectinload() (chunks de 500 IDs)</span><span id="selStats" class="font-mono font-bold text-emerald-400">2 req · 600 lignes</span></div>
+              <div class="w-full h-3 rounded-full overflow-hidden" style="background:var(--subtle-bg);"><div id="selBar" class="h-full bg-emerald-500 transition-all duration-300" style="width:4%;"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="font-bold text-amber-400">⚠️ joinedload() sur 1:N (+ .unique())</span><span id="joinStats" class="font-mono font-bold text-amber-400">1 req · 500 lignes (parents répétés)</span></div>
+              <div class="w-full h-3 rounded-full overflow-hidden" style="background:var(--subtle-bg);"><div id="joinBar" class="h-full bg-amber-500 transition-all duration-300" style="width:2%;"></div></div>
+            </div>
+          </div>
+
+          <div class="subtle-box text-xs space-y-1">
+            <div class="font-bold text-amber-400">Piège du produit cartésien (2 collections sur 1 User)</div>
+            <div class="muted">1 <code class="inline">User</code> avec <strong>10 adresses</strong> + <strong>10 commandes</strong> :</div>
+            <div class="flex items-center justify-between pt-1">
+              <span>2× <code class="inline">joinedload()</code> → <strong class="text-rose-400 font-mono">100 lignes SQL</strong> (10×10)</span>
+              <span>2× <code class="inline">selectinload()</code> → <strong class="text-emerald-400 font-mono">21 lignes</strong> (1+10+10)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 9 : ASYNCSESSION & CONNECTION POOLING (INTERACTIF) ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="AsyncSession &amp; Connection Pooling" data-notes="Expliquer pourquoi AsyncSession ne tolère AUCUN I/O implicite : MissingGreenlet arrive après commit() si expire_on_commit=True (défaut) ou lors d'un lazy load. Remède : expire_on_commit=False + eager loading + await session.refresh(obj) ou AsyncAttrs. Côté Pool, expliquer le dimensionnement (pool_size=5, max_overflow=10 défauts) et pool_pre_ping=True pour éviter les connexions mortes.">
+      <div class="mb-3">
+        <span class="pill mb-1">1.6 · Concurrence &amp; Ressources</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold"><code class="inline">AsyncSession</code> &amp; Connection Pooling</h2>
+      </div>
+
+      <div class="g2 mb-3">
+        <div class="space-y-3">
+          <pre class="code text-[11.3px]"><span class="cm"># pip install "sqlalchemy[asyncio]" asyncpg</span>
+<span class="kw">from</span> sqlalchemy.ext.asyncio <span class="kw">import</span> (
+    create_async_engine, async_sessionmaker
+)
+
+engine = <span class="fn">create_async_engine</span>(
+    <span class="str">"postgresql+asyncpg://user:pwd@db/app"</span>,
+    pool_size=<span class="num">5</span>,           <span class="cm"># connexions permanentes (défaut: 5)</span>
+    max_overflow=<span class="num">10</span>,       <span class="cm"># burst temporaire (défaut: 10)</span>
+    pool_timeout=<span class="num">30</span>,       <span class="cm"># attente max en sec (défaut: 30)</span>
+    pool_recycle=<span class="num">1800</span>,     <span class="cm"># recycle après 30m (défaut: -1)</span>
+    pool_pre_ping=<span class="kw">True</span>,    <span class="cm"># teste la connexion (défaut: False)</span>
+)
+
+<span class="cm"># expire_on_commit=False évite MissingGreenlet après commit()</span>
+SessionLocal = <span class="fn">async_sessionmaker</span>(engine, expire_on_commit=<span class="kw">False</span>)
+
+<span class="kw">async with</span> <span class="fn">SessionLocal</span>() <span class="kw">as</span> session:
+    stmt = <span class="fn">select</span>(<span class="cls">Author</span>).<span class="fn">options</span>(<span class="fn">selectinload</span>(<span class="cls">Author</span>.books))
+    authors = (<span class="kw">await</span> session.<span class="fn">scalars</span>(stmt)).<span class="fn">all</span>()
+    <span class="kw">await</span> session.<span class="fn">commit</span>()
+    <span class="cm"># Rechargement explicite si besoin : await session.refresh(obj)</span></pre>
+
+          <div class="card text-xs space-y-1.5">
+            <div class="font-bold text-rose-400">⚠️ L'erreur classique : <code class="inline">MissingGreenlet</code></div>
+            <div>En async, lire un attribut <strong>expiré après <code class="inline">commit()</code></strong> ou une relation en <strong>lazy load</strong> tente un I/O caché hors contexte <code class="inline">await</code> → crash.</div>
+            <div><strong>4 parades :</strong> <code class="inline">expire_on_commit=False</code> · <code class="inline">selectinload()</code>/<code class="inline">joinedload()</code> · <code class="inline">await session.refresh(obj)</code> · mixin <code class="inline">AsyncAttrs</code> (<code class="inline">await a.awaitable_attrs.bs</code>).</div>
+          </div>
+        </div>
+
+        <!-- Simulateur de Pool -->
+        <div class="card space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="text-xs font-bold uppercase tracking-wider text-indigo-400">Simulateur de Connection Pool</div>
+            <span class="pill text-[10px]"><code class="inline">AsyncAdaptedQueuePool</code></span>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5">
+            <button class="btn btn-primary text-xs" onclick="poolChange(1)">+1 requête</button>
+            <button class="btn text-xs" onclick="poolChange(5)">+5 requêtes</button>
+            <button class="btn text-xs" onclick="poolChange(-1)">−1 libérer</button>
+            <button class="btn text-xs" onclick="poolSet(0)">Tout libérer</button>
+          </div>
+
+          <div class="space-y-2">
+            <div>
+              <div class="text-[11px] muted mb-1 flex justify-between"><span>Pool permanent (<code class="inline">pool_size=5</code>)</span><span id="poolPermTxt" class="font-mono">0 / 5</span></div>
+              <div id="poolPermSlots" class="flex gap-1.5 flex-wrap"></div>
+            </div>
+            <div>
+              <div class="text-[11px] muted mb-1 flex justify-between"><span>Overflow temporaire (<code class="inline">max_overflow=10</code>)</span><span id="poolOverTxt" class="font-mono">0 / 10</span></div>
+              <div id="poolOverSlots" class="flex gap-1.5 flex-wrap"></div>
+            </div>
+            <div class="subtle-box flex items-center justify-between text-xs">
+              <span>File d'attente (timeout <code class="inline">30s</code>)</span>
+              <span id="poolQueueTxt" class="font-mono font-bold">0 en attente</span>
+            </div>
+          </div>
+
+          <div id="poolMsg" class="text-xs p-2 rounded-lg" style="background:var(--subtle-bg);">Les connexions ne sont <strong>pas pré-créées</strong> : elles s'ouvrent à la première demande puis sont réutilisées.</div>
+
+          <div class="subtle-box text-[11px] space-y-1">
+            <div class="font-bold text-amber-400">Classes de Pool utiles</div>
+            <div>• <strong><code class="inline">QueuePool</code></strong> (sync) / <strong><code class="inline">AsyncAdaptedQueuePool</code></strong> (async) : défaut.</div>
+            <div>• <strong><code class="inline">NullPool</code></strong> : désactive le pooling (utile en <em>serverless</em>, tests, ou fork).</div>
+            <div>• <strong>Note :</strong> les connexions sont créées à la demande ; <code class="inline">conn.close()</code> rend la connexion au pool sans fermer le socket TCP.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 10 : OPTIMISATION SQL ==================== -->
+    <section class="slide" data-section="1. SQLAlchemy ORM" data-title="Optimisation SQL" data-notes="Couvrir les 4 axes demandés : Index (simple, composite avec règle de l'ordre gauche, partiel postgresql_where), Jointures (INNER vs LEFT OUTER, sélectionner les colonnes utiles), Pagination (OFFSET lent sur grosses tables vs Keyset/Cursor — analogie Laravel paginate() vs cursorPaginate()), Plans d'exécution (EXPLAIN ANALYZE : coût arbitraire vs temps réel ms, Seq Scan vs Index Scan / Index Only Scan).">
+      <div class="mb-3">
+        <span class="pill mb-1">1.7 · Performance côté moteur BD</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Optimisation SQL : Index, Jointures, Pagination &amp; Plans</h2>
+      </div>
+
+      <div class="g2 mb-3">
+        <div class="card space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-indigo-400">1. Index (B-Tree, Composite, Partiel)</h3>
+            <span class="pill text-[10px]">Accès rapide</span>
+          </div>
+          <p class="text-xs muted">Accélèrent <code class="inline">WHERE</code>, <code class="inline">JOIN</code> et <code class="inline">ORDER BY</code> au prix d'un léger surcoût en écriture (<code class="inline">INSERT/UPDATE</code>).</p>
+          <pre class="code text-[11px]"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> Index, text
+
+<span class="kw">class</span> <span class="cls">Order</span>(<span class="cls">Base</span>):
+    __tablename__ = <span class="str">"orders"</span>
+    __table_args__ = (
+        <span class="cm"># Composite : utile sur (user_id) ou (user_id, status)</span>
+        <span class="cls">Index</span>(<span class="str">"ix_orders_user_status"</span>, <span class="str">"user_id"</span>, <span class="str">"status"</span>),
+        <span class="cm"># Partiel PostgreSQL : compact, cible les commandes actives</span>
+        <span class="cls">Index</span>(<span class="str">"ix_orders_pending"</span>, <span class="str">"created_at"</span>,
+              postgresql_where=<span class="fn">text</span>(<span class="str">"status = 'pending'"</span>)),
+    )</pre>
+        </div>
+
+        <div class="card space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-sky-400">2. Jointures &amp; Colonnes ciblées</h3>
+            <span class="pill pill-sky text-[10px]">Moins de bande passante</span>
+          </div>
+          <ul class="text-xs space-y-1.5">
+            <li>• Indexer les <strong>clés étrangères</strong> (souvent non indexées automatiquement sous PostgreSQL).</li>
+            <li>• <code class="inline">select(Order).join(User)</code> génère <code class="inline">INNER JOIN</code> ; ajouter <code class="inline">isouter=True</code> pour <code class="inline">LEFT OUTER JOIN</code>.</li>
+            <li>• Éviter <code class="inline">SELECT *</code> si seules 2 colonnes suffisent : <code class="inline">select(User.id, User.email)</code> ou <code class="inline">load_only()</code>.</li>
+            <li>• Préférer <code class="inline">EXISTS</code> à un <code class="inline">JOIN</code> qui duplique les lignes juste pour tester une présence.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="g2">
+        <div class="card space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-emerald-400">3. Pagination : OFFSET vs Keyset (Cursor)</h3>
+            <span class="pill pill-amber text-[10px]">paginate() vs cursorPaginate()</span>
+          </div>
+          <pre class="code text-[11px]"><span class="cm"># ❌ OFFSET : lit puis jette 50 000 lignes (≈ Laravel paginate)</span>
+<span class="fn">select</span>(<span class="cls">Order</span>).<span class="fn">order_by</span>(<span class="cls">Order</span>.id).<span class="fn">limit</span>(<span class="num">20</span>).<span class="fn">offset</span>(<span class="num">50000</span>)
+
+<span class="cm"># ✅ Keyset / Cursor : saute via l'index (≈ cursorPaginate)</span>
+<span class="fn">select</span>(<span class="cls">Order</span>).<span class="fn">where</span>(<span class="cls">Order</span>.id &gt; last_id).<span class="fn">order_by</span>(<span class="cls">Order</span>.id).<span class="fn">limit</span>(<span class="num">20</span>)</pre>
+          <div class="text-[11px] muted">Keyset est stable si des lignes sont ajoutées/supprimées et évite le <code class="inline">COUNT(*)</code> global coûteux. (OFFSET reste adapté aux petites tables avec numéros de pages.)</div>
+        </div>
+
+        <div class="card space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-amber-400">4. Plans d'exécution (<code class="inline">EXPLAIN ANALYZE</code>)</h3>
+            <span class="pill pill-rose text-[10px]">Exécute la requête !</span>
+          </div>
+          <table class="deck-table text-[11.5px]">
+            <thead><tr><th>Noeud PostgreSQL</th><th>Diagnostic</th></tr></thead>
+            <tbody>
+              <tr><td><code class="inline">Seq Scan</code></td><td>Lit toute la table (OK si petite, signal d'alerte si grande)</td></tr>
+              <tr><td><code class="inline">Index Scan</code> / <code class="inline">Only</code></td><td>Parcours B-Tree (<em>Only</em> = tout lu dans l'index, optimal)</td></tr>
+              <tr><td><code class="inline">Bitmap Index Scan</code></td><td>Beaucoup de lignes filtrées via un ou plusieurs index</td></tr>
+              <tr><td><code class="inline">Nested Loop</code> / <code class="inline">Hash</code> / <code class="inline">Merge</code></td><td><em>Nested Loop</em> bon pour peu de lignes ; <em>Hash Join</em> pour grands ensembles non triés ; <em>Merge Join</em> si entrées déjà triées</td></tr>
+            </tbody>
+          </table>
+          <div class="text-[11px] muted">Comparer <code class="inline">rows</code> estimées vs réelles (<code class="inline">ANALYZE table;</code> si écart important) ; <code class="inline">cost</code> = unités arbitraires, <code class="inline">actual time</code> = ms.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 11 : ALEMBIC ENV.PY, ALEMBIC_VERSION & AUTOGENERATE ==================== -->
+    <section class="slide" data-section="2. Migrations avec Alembic" data-title="env.py, alembic_version &amp; --autogenerate" data-notes="Expliquer la philosophie différente de Laravel : au lieu de modifier schéma à la main dans une migration séparée du modèle, Alembic compare le MetaData de SQLAlchemy (source de vérité) à la base via env.py. Insister fortement : --autogenerate produit un brouillon à relire ! Mettre naming_convention dès le jour 1.">
+      <div class="mb-3">
+        <span class="pill pill-emerald mb-1">2.1 · Architecture Alembic</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold"><code class="inline">env.py</code>, <code class="inline">alembic_version</code> &amp; <code class="inline">--autogenerate</code></h2>
+      </div>
+
+      <div class="g3 mb-3">
+        <div class="card border-t-4" style="border-top-color:#10b981;">
+          <h3 class="font-bold text-emerald-400 text-sm mb-1">1. <code class="inline">alembic/env.py</code></h3>
+          <p class="text-xs muted mb-2">Pont d'exécution entre Alembic, vos modèles et la connexion BD.</p>
+          <ul class="text-xs space-y-1">
+            <li>• Définit <code class="inline">target_metadata = Base.metadata</code>.</li>
+            <li>• Gère modes <em>offline</em> (SQL) et <em>online</em> (connexion live).</li>
+            <li>• Configure <code class="inline">compare_type=True</code> (défaut depuis 1.12) et <code class="inline">compare_server_default=True</code> (défaut <code class="inline">False</code>).</li>
+            <li>• Interdit : URL de prod en clair dans <code class="inline">alembic.ini</code> (utiliser env var).</li>
+          </ul>
+        </div>
+
+        <div class="card border-t-4" style="border-top-color:#38bdf8;">
+          <h3 class="font-bold text-sky-400 text-sm mb-1">2. Table <code class="inline">alembic_version</code></h3>
+          <p class="text-xs muted mb-2">Mémoire minimale de l'état du schéma en base.</p>
+          <pre class="code text-[11px] mb-2"><span class="kw">CREATE TABLE</span> alembic_version (
+  version_num <span class="cls">VARCHAR</span>(<span class="num">32</span>) <span class="kw">NOT NULL</span>
+);</pre>
+          <ul class="text-xs space-y-1">
+            <li>• Stocke uniquement le/les hash(s) de révision courant(s) (pas d'historique détaillé).</li>
+            <li>• Plusieurs lignes si branches multiples appliquées via <code class="inline">upgrade heads</code>.</li>
+            <li>• <span class="pill pill-amber text-[10px]">Laravel</span> table <code class="inline">migrations</code> (historique par lots / <em>batch</em>).</li>
+          </ul>
+        </div>
+
+        <div class="card border-t-4" style="border-top-color:#f59e0b;">
+          <h3 class="font-bold text-amber-400 text-sm mb-1">3. Commandes clés</h3>
+          <pre class="code text-[11px]"><span class="cm"># Initialisation</span>
+alembic init alembic
+<span class="cm"># Brouillon auto</span>
+alembic revision --autogenerate -m <span class="str">"add users"</span>
+<span class="cm"># Appliquer / Annuler</span>
+alembic upgrade head
+alembic downgrade -<span class="num">1</span>
+<span class="cm"># Vérifier écart modèle/BD (CI)</span>
+alembic check</pre>
+        </div>
+      </div>
+
+      <div class="g2">
+        <div class="card overflow-x-auto">
+          <div class="text-xs font-bold mb-2 text-emerald-400">Ce que <code class="inline">--autogenerate</code> détecte (toujours relire le brouillon !)</div>
+          <table class="deck-table text-[11.5px]">
+            <tbody>
+              <tr><td class="text-emerald-400 font-bold">✅ Détecté</td><td>Ajout/suppression de tables &amp; colonnes, nullabilité, index basiques, FK &amp; <code class="inline">UNIQUE</code> nommés.</td></tr>
+              <tr><td class="text-amber-400 font-bold">⚠️ Optionnel</td><td>Changement de type (<code class="inline">compare_type=True</code> défaut ≥1.12), <code class="inline">server_default</code> (<code class="inline">compare_server_default=True</code>), <code class="inline">CHECK</code> nommées.</td></tr>
+              <tr><td class="text-rose-400 font-bold">❌ Non détecté</td><td><strong>Renommages table/colonne</strong> (générés en <em>add + drop</em> destructeur !), contraintes anonymes, changements d'expression <code class="inline">CHECK</code>, enums sur moteurs sans ENUM natif.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-xs font-bold text-indigo-400">Bonne pratique Jour 1 : <code class="inline">MetaData(naming_convention=...)</code></div>
+          <pre class="code text-[11px]"><span class="kw">from</span> sqlalchemy <span class="kw">import</span> MetaData
+<span class="kw">from</span> sqlalchemy.orm <span class="kw">import</span> DeclarativeBase
+
+convention = {
+    <span class="str">"ix"</span>: <span class="str">"ix_%(column_0_label)s"</span>,
+    <span class="str">"uq"</span>: <span class="str">"uq_%(table_name)s_%(column_0_name)s"</span>,
+    <span class="str">"ck"</span>: <span class="str">"ck_%(table_name)s_%(constraint_name)s"</span>,
+    <span class="str">"fk"</span>: <span class="str">"fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"</span>,
+    <span class="str">"pk"</span>: <span class="str">"pk_%(table_name)s"</span>,
+}
+<span class="kw">class</span> <span class="cls">Base</span>(<span class="cls">DeclarativeBase</span>):
+    metadata = <span class="cls">MetaData</span>(naming_convention=convention)</pre>
+          <div class="text-[11px] muted">Rend les noms de contraintes déterministes pour des diffs stables et des <code class="inline">DROP CONSTRAINT</code> fiables.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 12 : RÉVERSIBILITÉ, DATA MIGRATIONS & CONFLITS ==================== -->
+    <section class="slide" data-section="2. Migrations avec Alembic" data-title="Réversibilité, Data &amp; Conflits de révisions" data-notes="Couvrir 3 sujets essentiels : 1) Tester upgrade -> downgrade -> upgrade en CI. 2) Séparer DDL et migrations de données, utiliser op.bulk_insert ou op.get_bind() avec batching (ne jamais importer les modèles ORM courants dans une vieille migration car ils évoluent !). 3) Cliquer sur le bouton du graphe SVG pour montrer comment alembic merge heads résout le conflit de 2 branches Git.">
+      <div class="mb-3">
+        <span class="pill pill-emerald mb-1">2.2 · Cycle de vie des scripts</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Réversibilité, Data Migrations &amp; Conflits de révisions</h2>
+      </div>
+
+      <div class="g2 mb-3">
+        <div class="space-y-3">
+          <div class="card">
+            <h3 class="font-bold text-sm text-emerald-400 mb-1.5">1. Migrations réversibles (<code class="inline">upgrade</code> / <code class="inline">downgrade</code>)</h3>
+            <p class="text-xs muted mb-2">Chaque modification doit pouvoir être annulée (≈ <code class="inline">up()</code> / <code class="inline">down()</code> Laravel).</p>
+            <ul class="text-xs space-y-1">
+              <li>• Tester le cycle <code class="inline">upgrade head → downgrade -1 → upgrade head</code> en CI.</li>
+              <li>• Opération irréversible (ex. suppression de colonne avec données) ? Documenter explicitement ou restaurer via backup.</li>
+              <li>• Renommer une colonne avec <code class="inline">op.alter_column(..., new_column_name=...)</code> au lieu de drop/add.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3 class="font-bold text-sm text-sky-400 mb-1.5">2. Migrations de données (règles d'or)</h3>
+            <pre class="code text-[11px] mb-1.5"><span class="kw">from</span> alembic <span class="kw">import</span> op
+<span class="kw">import</span> sqlalchemy <span class="kw">as</span> sa
+
+<span class="kw">def</span> <span class="fn">upgrade</span>():
+    roles = sa.<span class="fn">table</span>(<span class="str">"roles"</span>, sa.<span class="fn">column</span>(<span class="str">"id"</span>), sa.<span class="fn">column</span>(<span class="str">"name"</span>))
+    op.<span class="fn">bulk_insert</span>(roles, [
+        {<span class="str">"id"</span>: <span class="num">1</span>, <span class="str">"name"</span>: <span class="str">"admin"</span>},
+        {<span class="str">"id"</span>: <span class="num">2</span>, <span class="str">"name"</span>: <span class="str">"member"</span>},
+    ])
+    <span class="cm"># Gros volumes : op.get_bind().execute(...) par lots (batches)</span></pre>
+            <div class="text-[11px] muted"><strong>Piège :</strong> ne jamais importer les modèles ORM vivants de l'app dans une migration (leur schéma change avec le temps). En mode <code class="inline">--sql</code>, utiliser <code class="inline">op.inline_literal(...)</code> pour les types spéciaux (dates…).</div>
+          </div>
+        </div>
+
+        <!-- Graphe interactif des branches / merge heads -->
+        <div class="card flex flex-col justify-between space-y-3">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 class="font-bold text-sm text-amber-400">3. Conflits de révisions (Multiple Heads)</h3>
+              <div class="flex gap-1.5">
+                <button class="btn text-[11px] btn-primary" id="btnBranchDiv" onclick="setBranchView('divergent')">État divergent</button>
+                <button class="btn text-[11px]" id="btnBranchMerge" onclick="setBranchView('merged')">Après merge</button>
+              </div>
+            </div>
+            <p class="text-xs muted mb-2">Arrive quand 2 devs créent chacun une migration à partir du même parent dans 2 branches Git.</p>
+
+            <!-- SVG Graph -->
+            <div class="subtle-box flex items-center justify-center py-3">
+              <svg id="branchSvg" viewBox="0 0 460 155" class="w-full max-w-[440px] h-auto">
+                <!-- Base -> R1 -->
+                <line x1="45" y1="78" x2="120" y2="78" stroke="#64748b" stroke-width="2.5"/>
+                <!-- R1 -> DevA & DevB -->
+                <path d="M 145 78 C 175 78, 175 35, 215 35" fill="none" stroke="#6366f1" stroke-width="2.5"/>
+                <path d="M 145 78 C 175 78, 175 120, 215 120" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
+
+                <!-- Merge lines (hidden in divergent state) -->
+                <g id="mergeEdges" style="opacity:0; transition:opacity 0.3s ease;">
+                  <path d="M 275 35 C 315 35, 315 78, 355 78" fill="none" stroke="#10b981" stroke-width="2.5"/>
+                  <path d="M 275 120 C 315 120, 315 78, 355 78" fill="none" stroke="#10b981" stroke-width="2.5"/>
+                </g>
+
+                <!-- Nodes -->
+                <circle cx="35" cy="78" r="14" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+                <text x="35" y="82" text-anchor="middle" fill="#f8fafc" font-size="10" font-family="monospace">a1b2</text>
+
+                <circle cx="132" cy="78" r="15" fill="#334155" stroke="#38bdf8" stroke-width="2"/>
+                <text x="132" y="82" text-anchor="middle" fill="#f8fafc" font-size="10" font-family="monospace">c3d4</text>
+
+                <rect x="215" y="19" width="60" height="32" rx="8" fill="#4f46e5" stroke="#a5b4fc" stroke-width="2"/>
+                <text x="245" y="34" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace" font-weight="bold">e5f6</text>
+                <text x="245" y="45" text-anchor="middle" fill="#e0e7ff" font-size="8">Dev A</text>
+
+                <rect x="215" y="104" width="60" height="32" rx="8" fill="#d97706" stroke="#fde68a" stroke-width="2"/>
+                <text x="245" y="119" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace" font-weight="bold">g7h8</text>
+                <text x="245" y="130" text-anchor="middle" fill="#fef3c7" font-size="8">Dev B</text>
+
+                <!-- Divergent Head badges -->
+                <g id="headBadges" style="transition:opacity 0.3s ease;">
+                  <rect x="284" y="25" width="44" height="18" rx="9" fill="#f43f5e"/>
+                  <text x="306" y="37" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="bold">HEAD</text>
+                  <rect x="284" y="110" width="44" height="18" rx="9" fill="#f43f5e"/>
+                  <text x="306" y="122" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="bold">HEAD</text>
+                </g>
+
+                <!-- Merged Node -->
+                <g id="mergeNode" style="opacity:0; transition:opacity 0.3s ease;">
+                  <rect x="355" y="59" width="84" height="38" rx="10" fill="#059669" stroke="#6ee7b7" stroke-width="2"/>
+                  <text x="397" y="76" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace" font-weight="bold">m9n0 (HEAD)</text>
+                  <text x="397" y="89" text-anchor="middle" fill="#d1fae5" font-size="8">merge heads</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <pre id="branchCmd" class="code text-[11px]"><span class="cm"># ❌ Erreur :</span>
+$ alembic upgrade head
+FAILED: Multiple head revisions are present...
+
+<span class="cm"># 🔍 Diagnostic &amp; résolution :</span>
+$ alembic heads          <span class="cm"># affiche e5f6 &amp; g7h8</span>
+$ alembic merge heads -m <span class="str">"merge dev A &amp; B"</span>
+$ alembic upgrade head   <span class="cm"># 1 seul HEAD ✅</span></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 13 : MIGRATIONS RISQUÉES & DÉPLOIEMENT ==================== -->
+    <section class="slide" data-section="2. Migrations avec Alembic" data-title="Migrations risquées &amp; Déploiement" data-notes="Point senior de la présentation ! En production sur de grosses tables, une simple migration autogénérée peut bloquer toute l'app (verrou ACCESS EXCLUSIVE). Présenter 1) Expand & Contract zero-downtime, 2) CREATE INDEX CONCURRENTLY via autocommit_block(), 3) Ajout NOT NULL sans verrou long selon version PG, 4) Exécution unique en CI/CD ou initContainer (jamais en parallèle par chaque worker API, et piège pg_advisory_lock + PgBouncer transaction mode).">
+      <div class="mb-3">
+        <span class="pill pill-emerald mb-1">2.3 · Production &amp; Zero-Downtime</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">Migrations risquées &amp; Application au déploiement</h2>
+      </div>
+
+      <div class="card mb-3">
+        <div class="text-xs font-bold text-indigo-400 mb-2">Pattern <strong>Expand &amp; Contract</strong> (modifier / renommer une colonne sans coupure)</div>
+        <div class="g4 text-xs">
+          <div class="subtle-box border-l-4" style="border-left-color:#38bdf8;">
+            <div class="font-bold text-sky-400">1. Expand</div>
+            <div class="muted mt-0.5">Ajouter la nouvelle colonne <strong>nullable</strong> (instantané).</div>
+          </div>
+          <div class="subtle-box border-l-4" style="border-left-color:#6366f1;">
+            <div class="font-bold text-indigo-400">2. Dual-write</div>
+            <div class="muted mt-0.5">Déployer le code qui écrit sur les 2 colonnes + lire l'ancienne.</div>
+          </div>
+          <div class="subtle-box border-l-4" style="border-left-color:#f59e0b;">
+            <div class="font-bold text-amber-400">3. Backfill</div>
+            <div class="muted mt-0.5">Remplir l'historique <strong>par lots</strong> (évite le bloat / verrous longs).</div>
+          </div>
+          <div class="subtle-box border-l-4" style="border-left-color:#10b981;">
+            <div class="font-bold text-emerald-400">4. Switch &amp; Contract</div>
+            <div class="muted mt-0.5">Basculer les lectures, contraindre <code class="inline">NOT NULL</code>, puis supprimer l'ancienne colonne.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="g2">
+        <div class="space-y-3">
+          <div class="card">
+            <div class="text-xs font-bold text-emerald-400 mb-1.5">Index sans bloquer les écritures (PostgreSQL)</div>
+            <pre class="code text-[11px]"><span class="kw">def</span> <span class="fn">upgrade</span>():
+    <span class="cm"># Obligatoire : CONCURRENTLY est interdit dans une transaction</span>
+    <span class="kw">with</span> op.<span class="fn">get_context</span>().<span class="fn">autocommit_block</span>():
+        op.<span class="fn">create_index</span>(
+            <span class="str">"ix_orders_user_id"</span>, <span class="str">"orders"</span>, [<span class="str">"user_id"</span>],
+            postgresql_concurrently=<span class="kw">True</span>,
+        )</pre>
+          </div>
+
+          <div class="card text-xs space-y-1.5">
+            <div class="font-bold text-amber-400">Ajouter <code class="inline">NOT NULL</code> sans scan bloquant (PostgreSQL)</div>
+            <div>• <strong>Constante par défaut (PG 11+) :</strong> <code class="inline">ADD COLUMN ... NOT NULL DEFAULT 'x'</code> → métadonnées seules, instantané.</div>
+            <div>• <strong>Sans constante (PG ≤ 17) :</strong> nullable → batch backfill → <code class="inline">CHECK (col IS NOT NULL) NOT VALID</code> → <code class="inline">VALIDATE CONSTRAINT</code> → <code class="inline">SET NOT NULL</code> → drop CHECK.</div>
+            <div>• <strong>PG 18+ :</strong> <code class="inline">ADD CONSTRAINT ... NOT NULL col NOT VALID</code> puis <code class="inline">VALIDATE CONSTRAINT</code>.</div>
+            <div>• Protéger tout DDL risqué par un <code class="inline">SET lock_timeout = '3s';</code>.</div>
+          </div>
+        </div>
+
+        <div class="card space-y-2.5 text-xs">
+          <div class="font-bold text-rose-400 text-sm">🚀 Application au déploiement (bonnes pratiques)</div>
+          <div class="subtle-box">
+            <strong>1. Exécuter en étape unique dédiée</strong><br/>
+            Job CI/CD pré-déploiement, Job Kubernetes / Helm Hook, ou <code class="inline">initContainer</code> synchronisé. <strong>Éviter</strong> de lancer <code class="inline">alembic upgrade head</code> dans chaque worker FastAPI/Gunicorn au démarrage (<em>race condition</em>).
+          </div>
+          <div class="subtle-box">
+            <strong>2. Sécurité &amp; Compatibilité ascendante</strong><br/>
+            Le nouveau schéma doit rester compatible avec l'<strong>ancienne version</strong> du code encore en train de tourner pendant le <em>rolling update</em>. Toujours effectuer un backup/snapshot avant migration majeure.
+          </div>
+          <div class="subtle-box">
+            <strong>3. Attention aux poolers (PgBouncer)</strong><br/>
+            Si vous utilisez un verrou <code class="inline">pg_advisory_lock</code> (portée session) pour sérialiser les migrations, ne passez <strong>pas</strong> par PgBouncer en mode <code class="inline">pool_mode=transaction</code> (risque de blocage orphelin). Utiliser une connexion directe.
+          </div>
+          <div class="subtle-box">
+            <strong>4. Contrôle en CI</strong><br/>
+            Vérifier <code class="inline">alembic check</code> (pas de dérive modèle/migration) + 1 seul <code class="inline">head</code> (<code class="inline">alembic heads</code>) + test <code class="inline">upgrade → downgrade → upgrade</code>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 14 : RÉCAPITULATIF COMPARATIF LARAVEL ==================== -->
+    <section class="slide" data-section="3. Synthèse &amp; Quiz" data-title="Comparatif SQLAlchemy/Alembic vs Laravel" data-notes="Slide mémo hyper pratique pour l'auditoire venant de PHP/Laravel ou préparant une migration de stack. Rappeler qu'il n'y a pas de 'meilleur' outil absolu : chaque écosystème optimise un compromis différent (découplage/contrôle vs rapidité convention-over-configuration).">
+      <div class="mb-3">
+        <span class="pill pill-amber mb-1">3.1 · Feuille de route comparative</span>
+        <h2 class="text-2xl md:text-3xl font-extrabold">SQLAlchemy / Alembic vs Laravel (Eloquent / Artisan)</h2>
+      </div>
+
+      <div class="card overflow-x-auto mb-3">
+        <table class="deck-table text-xs">
+          <thead>
+            <tr>
+              <th>Concept</th>
+              <th class="text-indigo-400">SQLAlchemy 2.0 / Alembic (Python)</th>
+              <th class="text-amber-400">Laravel Eloquent / Artisan (PHP)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Pattern ORM</strong></td><td>Data Mapper (<code class="inline">Session</code> séparée du modèle)</td><td>Active Record (<code class="inline">$model-&gt;save()</code>)</td></tr>
+            <tr><td><strong>Couche bas niveau</strong></td><td>SQLAlchemy Core (<code class="inline">Table</code>, <code class="inline">select()</code>, <code class="inline">insert()</code>)</td><td>Query Builder (<code class="inline">DB::table()</code>) / <code class="inline">DB::select()</code></td></tr>
+            <tr><td><strong>Définition colonnes</strong></td><td>Dans le modèle (<code class="inline">Mapped</code>, <code class="inline">mapped_column</code>)</td><td>Dans la migration (<code class="inline">Blueprint $table</code>)</td></tr>
+            <tr><td><strong>Unit of Work &amp; Identity Map</strong></td><td>Intégrés nativement dans la <code class="inline">Session</code></td><td>Non natifs (ordre <code class="inline">save()</code> &amp; unicité manuels)</td></tr>
+            <tr><td><strong>Transaction</strong></td><td><code class="inline">with session.begin():</code> / <code class="inline">rollback()</code></td><td><code class="inline">DB::transaction(fn () =&gt; ...)</code></td></tr>
+            <tr><td><strong>Relations</strong></td><td><code class="inline">relationship()</code> + <code class="inline">back_populates</code> (type = cardinalité)</td><td><code class="inline">hasOne</code>, <code class="inline">hasMany</code>, <code class="inline">belongsTo</code>, <code class="inline">belongsToMany</code></td></tr>
+            <tr><td><strong>Cascade SQL</strong></td><td><code class="inline">ForeignKey(..., ondelete="CASCADE")</code></td><td><code class="inline">-&gt;cascadeOnDelete()</code></td></tr>
+            <tr><td><strong>Eager Loading (N+1)</strong></td><td><code class="inline">selectinload()</code> (listes) · <code class="inline">joinedload()</code> (1 objet)</td><td><code class="inline">Model::with('relation')</code> (requêtes <code class="inline">WHERE IN</code>)</td></tr>
+            <tr><td><strong>Pagination rapide</strong></td><td>Keyset (<code class="inline">WHERE id &gt; last_id LIMIT ...</code>)</td><td><code class="inline">cursorPaginate()</code> vs <code class="inline">paginate()</code></td></tr>
+            <tr><td><strong>Générer une migration</strong></td><td><code class="inline">alembic revision --autogenerate -m "..."</code></td><td><code class="inline">php artisan make:migration ...</code></td></tr>
+            <tr><td><strong>Table de suivi</strong></td><td><code class="inline">alembic_version</code> (<code class="inline">version_num</code> courant)</td><td><code class="inline">migrations</code> (historique par <em>batch</em>)</td></tr>
+            <tr><td><strong>Exécuter / Annuler</strong></td><td><code class="inline">alembic upgrade head</code> / <code class="inline">downgrade -1</code></td><td><code class="inline">php artisan migrate</code> / <code class="inline">migrate:rollback</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="g3 text-xs">
+        <div class="subtle-box"><strong class="text-indigo-400">Quand SQLAlchemy brille :</strong> logique métier riche, async haute concurrence, requêtes analytiques complexes, contrôle fin du pool &amp; SQL.</div>
+        <div class="subtle-box"><strong class="text-amber-400">Quand Laravel brille :</strong> vitesse de prototypage, conventions prêtes à l'emploi, écosystème intégré (CRUD, SaaS, back-offices).</div>
+        <div class="subtle-box"><strong class="text-emerald-400">Règle commune :</strong> mesurer (<code class="inline">EXPLAIN ANALYZE</code>), éviter N+1, versionner les schémas, et ne jamais déployer une migration lourde à l'aveugle.</div>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 15 : CHECKLIST & QUIZ INTERACTIF ==================== -->
+    <section class="slide" data-section="3. Synthèse &amp; Quiz" data-title="Checklist &amp; Quiz interactif" data-notes="Clôture interactive (3-4 min). Faire voter la salle sur chaque question avant de cliquer la réponse pour valider les acquis clés. Finir par un temps de questions/réponses.">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <span class="pill pill-emerald mb-1">3.2 · Validation des acquis</span>
+          <h2 class="text-2xl md:text-3xl font-extrabold">Quiz rapide interactif &amp; Checklist finale</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="quizScore" class="pill pill-sky font-mono">Score : 0 / 6</span>
+          <button class="btn text-xs" onclick="resetQuiz()">↺ Rejouer</button>
+        </div>
+      </div>
+
+      <div id="quizContainer" class="g2 mb-3" style="gap:12px;"></div>
+
+      <div class="card flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap gap-2 items-center">
+          <span class="font-bold text-emerald-400">✅ Checklist prod :</span>
+          <span class="pill text-[11px]"><code class="inline">naming_convention</code> dès J1</span>
+          <span class="pill text-[11px]"><code class="inline">expire_on_commit=False</code> (async)</span>
+          <span class="pill text-[11px]"><code class="inline">selectinload</code> / <code class="inline">raiseload</code></span>
+          <span class="pill text-[11px]"><code class="inline">pool_pre_ping=True</code></span>
+          <span class="pill text-[11px]">Expand &amp; Contract + <code class="inline">CONCURRENTLY</code></span>
+        </div>
+        <span class="muted">Merci pour votre attention ! 🙌</span>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- SPEAKER NOTES DRAWER -->
+  <aside id="notesDrawer">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-xs font-bold uppercase tracking-wider text-indigo-400">📝 Notes du présentateur</span>
+      <button class="btn text-[11px] py-0.5 px-2" onclick="toggleNotes()">✕</button>
+    </div>
+    <p id="notesContent" class="text-xs leading-relaxed"></p>
+  </aside>
+
+  <!-- OVERVIEW GRID MODAL -->
+  <div id="overviewModal" onclick="if(event.target===this) toggleOverview()">
+    <div class="w-full max-w-5xl max-h-[85vh] overflow-y-auto rounded-2xl p-6 border" style="background:var(--bg-elev);border-color:var(--border);box-shadow:var(--shadow);">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold">Vue d'ensemble des 15 slides</h3>
+        <button class="btn text-xs" onclick="toggleOverview()">Fermer (Échap)</button>
+      </div>
+      <div id="overviewGrid" class="g3"></div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="deck-footer">
+    <button class="btn text-xs" id="prevBtn" onclick="prevSlide()">← Précédent</button>
+    <div id="dotsContainer" class="flex items-center gap-1.5 hide-sm"></div>
+    <button class="btn btn-primary text-xs" id="nextBtn" onclick="nextSlide()">Suivant →</button>
+  </footer>
+
+  <script>
+    // ============== DECK NAVIGATION ==============
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    let currentSlide = 0;
+
+    const sectionLabel = document.getElementById('sectionLabel');
+    const slideCounter = document.getElementById('slideCounter');
+    const progressBar = document.getElementById('progressBar');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const dotsContainer = document.getElementById('dotsContainer');
+    const notesContent = document.getElementById('notesContent');
+    const overviewGrid = document.getElementById('overviewGrid');
+
+    // Build dots & overview
+    slides.forEach((s, idx) => {
+      const dot = document.createElement('button');
+      dot.className = 'dot' + (idx === 0 ? ' active' : '');
+      dot.title = `${idx + 1}. ${s.dataset.title || ''}`;
+      dot.onclick = () => goToSlide(idx);
+      dotsContainer.appendChild(dot);
+
+      const card = document.createElement('button');
+      card.className = 'card text-left transition hover:border-indigo-400 cursor-pointer';
+      card.innerHTML = `
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-mono text-xs font-bold text-indigo-400">${String(idx + 1).padStart(2, '0')}</span>
+          <span class="text-[10px] muted">${s.dataset.section || ''}</span>
+        </div>
+        <div class="font-semibold text-sm">${s.dataset.title || ''}</div>
+      `;
+      card.onclick = () => { goToSlide(idx); toggleOverview(); };
+      overviewGrid.appendChild(card);
+    });
+
+    function goToSlide(idx, updateHash = true) {
+      if (idx < 0 || idx >= slides.length) return;
+      slides[currentSlide].classList.remove('active');
+      currentSlide = idx;
+      slides[currentSlide].classList.add('active');
+      slides[currentSlide].scrollTop = 0;
+
+      const s = slides[currentSlide];
+      sectionLabel.textContent = `${s.dataset.section || ''} — ${s.dataset.title || ''}`;
+      slideCounter.textContent = `${String(idx + 1).padStart(2, '0')} / ${slides.length}`;
+      progressBar.style.width = `${((idx + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = idx === 0;
+      nextBtn.disabled = idx === slides.length - 1;
+      notesContent.textContent = s.dataset.notes || 'Aucune note pour cette slide.';
+
+      Array.from(dotsContainer.children).forEach((d, i) => d.classList.toggle('active', i === idx));
+      if (updateHash) history.replaceState(null, '', `#slide-${idx + 1}`);
+    }
+
+    function nextSlide() { goToSlide(currentSlide + 1); }
+    function prevSlide() { goToSlide(currentSlide - 1); }
+
+    function toggleNotes() { document.getElementById('notesDrawer').classList.toggle('open'); }
+    function toggleOverview() { document.getElementById('overviewModal').classList.toggle('open'); }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      document.getElementById('themeBtn').innerHTML = isDark ? '<span>☀️</span>' : '<span>🌙</span>';
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextSlide(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); prevSlide(); }
+      else if (e.key.toLowerCase() === 'g') { toggleOverview(); }
+      else if (e.key.toLowerCase() === 'n') { toggleNotes(); }
+      else if (e.key.toLowerCase() === 't') { toggleTheme(); }
+      else if (e.key.toLowerCase() === 'f') { toggleFullscreen(); }
+      else if (e.key === 'Escape') {
+        document.getElementById('overviewModal').classList.remove('open');
+        document.getElementById('notesDrawer').classList.remove('open');
+      }
+    });
+
+    // Touch swipe
+    let touchX = 0;
+    document.getElementById('stage').addEventListener('touchstart', e => { touchX = e.changedTouches[0].screenX; }, { passive: true });
+    document.getElementById('stage').addEventListener('touchend', e => {
+      const diff = touchX - e.changedTouches[0].screenX;
+      if (Math.abs(diff) > 65) { if (diff > 0) nextSlide(); else prevSlide(); }
+    }, { passive: true });
+
+    // ============== SLIDE 6 : SIMULATEUR SESSION ==============
+    let sim = {};
+    function simReset() {
+      sim = {
+        status: 'none', // none, transient, pending, persistent, deleted, detached
+        id: null,
+        name: null,
+        basket: null,   // new, dirty, deleted, null
+        dbRow: null,    // null, tx_insert, committed, tx_update, tx_delete
+        committedBefore: false,
+        log: ['# Prêt ! Clique sur "1. User(Ali)" pour suivre le cycle complet.']
+      };
+      renderSim();
+    }
+
+    function pushLog(line) {
+      sim.log.push(line);
+      if (sim.log.length > 5) sim.log.shift();
+    }
+
+    function simAction(act) {
+      if (act === 'create' && sim.status === 'none') {
+        sim.status = 'transient'; sim.name = 'Ali'; sim.id = null; sim.basket = null;
+        pushLog('# Python : u = User(name="Ali") -> hors Session, aucun SQL');
+      } else if (act === 'add' && sim.status === 'transient') {
+        sim.status = 'pending'; sim.basket = 'new';
+        pushLog('# RAM : session.add(u) -> panier session.new (0 SQL)');
+      } else if (act === 'modify' && sim.status === 'persistent') {
+        sim.name = 'Ali Modifié'; sim.basket = 'dirty';
+        pushLog('# RAM : u.name = "Ali Modifié" -> panier session.dirty (0 SQL)');
+      } else if (act === 'delete' && sim.status === 'persistent') {
+        sim.basket = 'deleted';
+        pushLog('# RAM : session.delete(u) -> panier session.deleted (0 SQL)');
+      } else if (act === 'flush' && sim.basket !== null) {
+        if (sim.basket === 'new') {
+          sim.id = 7; sim.status = 'persistent'; sim.dbRow = 'tx_insert';
+          pushLog('SQL> INSERT INTO users (name) VALUES (\'Ali\') RETURNING id; -- id=7');
+        } else if (sim.basket === 'dirty') {
+          sim.status = 'persistent'; sim.dbRow = 'tx_update';
+          pushLog('SQL> UPDATE users SET name=\'Ali Modifié\' WHERE id=7;');
+        } else if (sim.basket === 'deleted') {
+          sim.status = 'deleted'; sim.dbRow = 'tx_delete';
+          pushLog('SQL> DELETE FROM users WHERE id=7; -- encore annulable !');
+        }
+        sim.basket = null;
+      } else if (act === 'commit' && (sim.basket !== null || ['tx_insert','tx_update','tx_delete'].includes(sim.dbRow))) {
+        if (sim.basket !== null) simAction('flush');
+        if (sim.status === 'deleted' || sim.dbRow === 'tx_delete') {
+          sim.status = 'detached'; sim.dbRow = null; sim.committedBefore = false;
+          pushLog('SQL> COMMIT; -- suppression définitive (objet -> detached)');
+        } else {
+          sim.status = 'persistent'; sim.dbRow = 'committed'; sim.committedBefore = true;
+          pushLog('SQL> COMMIT; -- validé définitivement et visible par tous');
+        }
+      } else if (act === 'rollback' && (sim.basket !== null || ['tx_insert','tx_update','tx_delete'].includes(sim.dbRow))) {
+        if (!sim.committedBefore || sim.dbRow === 'tx_insert' || sim.basket === 'new') {
+          sim.status = 'transient'; sim.id = null; sim.dbRow = null; sim.basket = null; sim.committedBefore = false;
+          pushLog('SQL> ROLLBACK; -- ligne annulée, u redevient transient');
+        } else {
+          sim.status = 'persistent'; sim.dbRow = 'committed'; sim.basket = null; sim.name = 'Ali';
+          pushLog('SQL> ROLLBACK; -- modifications annulées, u redevient persistent');
+        }
+      } else if (act === 'close' && ['persistent','pending','deleted'].includes(sim.status)) {
+        sim.status = 'detached'; sim.basket = null;
+        pushLog('# Session fermée -> u devient detached (plus de lazy reload)');
+      }
+      renderSim();
+    }
+
+    function renderSim() {
+      const statusColors = {
+        none: 'text-slate-400', transient: 'text-slate-300', pending: 'text-amber-400',
+        persistent: 'text-emerald-400', deleted: 'text-rose-400', detached: 'text-sky-400'
+      };
+      const dbMap = {
+        null: ['Aucune ligne', '—'],
+        tx_insert: ['Ligne id=7 (en transaction)', 'Visible par cette session seule (annulable)'],
+        tx_update: ['Ligne id=7 modifiée (transaction)', 'Visible par cette session seule (annulable)'],
+        tx_delete: ['Ligne id=7 supprimée (transaction)', 'Annulable via ROLLBACK'],
+        committed: ['Ligne id=7 validée', 'Permanente & visible par tous']
+      };
+      const stEl = document.getElementById('simStatus');
+      stEl.textContent = sim.status === 'none' ? 'inexistant' : sim.status;
+      stEl.className = `font-mono font-bold text-lg ${statusColors[sim.status] || ''}`;
+      document.getElementById('simObjData').textContent = sim.status === 'none' ? '—' : `User(id=${sim.id ?? 'None'}, name='${sim.name}')`;
+
+      const [dbTitle, dbVis] = dbMap[String(sim.dbRow)];
+      document.getElementById('simDbState').textContent = dbTitle;
+      document.getElementById('simDbVis').textContent = dbVis;
+
+      const setBasket = (id, active, color, label) => {
+        const el = document.getElementById(id);
+        el.style.borderColor = active ? color : 'var(--border)';
+        el.style.background = active ? `${color}22` : 'var(--subtle-bg)';
+        el.innerHTML = `<div class="font-mono font-bold">${label}</div><div class="text-[11px] mt-0.5 ${active ? 'font-bold' : 'muted'}">${active ? 'User("' + sim.name + '")' : 'vide'}</div>`;
+      };
+      setBasket('basketNew', sim.basket === 'new', '#f59e0b', 'session.new');
+      setBasket('basketDirty', sim.basket === 'dirty', '#38bdf8', 'session.dirty');
+      setBasket('basketDeleted', sim.basket === 'deleted', '#f43f5e', 'session.deleted');
+
+      document.getElementById('simLog').textContent = sim.log.join('\n');
+
+      // Enable valid buttons
+      document.getElementById('btnCreate').disabled = sim.status !== 'none';
+      document.getElementById('btnAdd').disabled = sim.status !== 'transient';
+      document.getElementById('btnModify').disabled = !(sim.status === 'persistent' && sim.basket === null);
+      document.getElementById('btnDelete').disabled = !(sim.status === 'persistent' && sim.basket === null);
+      document.getElementById('btnFlush').disabled = sim.basket === null;
+      const inTx = sim.basket !== null || ['tx_insert','tx_update','tx_delete'].includes(sim.dbRow);
+      document.getElementById('btnCommit').disabled = !inTx;
+      document.getElementById('btnRollback').disabled = !inTx;
+      document.getElementById('btnClose').disabled = !['persistent','pending','deleted'].includes(sim.status);
+    }
+
+    // ============== SLIDE 8 : SIMULATEUR N+1 ==============
+    function updateN1() {
+      const N = parseInt(document.getElementById('nRange').value, 10);
+      const M = parseInt(document.getElementById('mRange').value, 10);
+      document.getElementById('nVal').textContent = N;
+      document.getElementById('mVal').textContent = M;
+
+      const lazyQ = 1 + N;
+      const selQ = 1 + Math.ceil(N / 500);
+      const selRows = N + N * M;
+      const joinRows = N * M;
+
+      document.getElementById('lazyStats').textContent = `${lazyQ} requêtes SQL`;
+      document.getElementById('selStats').textContent = `${selQ} req · ${selRows.toLocaleString('fr-FR')} lignes`;
+      document.getElementById('joinStats').textContent = `1 req · ${joinRows.toLocaleString('fr-FR')} lignes (parents répétés)`;
+
+      document.getElementById('lazyBar').style.width = '100%';
+      document.getElementById('selBar').style.width = `${Math.max(2, (selQ / lazyQ) * 100)}%`;
+      document.getElementById('joinBar').style.width = `${Math.max(2, (1 / lazyQ) * 100)}%`;
+    }
+
+    // ============== SLIDE 9 : SIMULATEUR POOL ==============
+    let activeReqs = 0;
+    const POOL_SIZE = 5, MAX_OVER = 10;
+
+    function poolChange(delta) { poolSet(Math.max(0, Math.min(20, activeReqs + delta))); }
+    function poolSet(val) { activeReqs = val; renderPool(); }
+
+    function renderPool() {
+      const permUsed = Math.min(POOL_SIZE, activeReqs);
+      const overUsed = Math.max(0, Math.min(MAX_OVER, activeReqs - POOL_SIZE));
+      const queued = Math.max(0, activeReqs - POOL_SIZE - MAX_OVER);
+
+      const permDiv = document.getElementById('poolPermSlots');
+      const overDiv = document.getElementById('poolOverSlots');
+      permDiv.innerHTML = ''; overDiv.innerHTML = '';
+
+      for (let i = 1; i <= POOL_SIZE; i++) {
+        const s = document.createElement('div');
+        s.className = 'pool-slot' + (i <= permUsed ? ' used-perm' : '');
+        s.textContent = i <= permUsed ? `C${i}` : '·';
+        permDiv.appendChild(s);
+      }
+      for (let i = 1; i <= MAX_OVER; i++) {
+        const s = document.createElement('div');
+        s.className = 'pool-slot' + (i <= overUsed ? ' used-over' : '');
+        s.textContent = i <= overUsed ? `O${i}` : '·';
+        overDiv.appendChild(s);
+      }
+
+      document.getElementById('poolPermTxt').textContent = `${permUsed} / ${POOL_SIZE}`;
+      document.getElementById('poolOverTxt').textContent = `${overUsed} / ${MAX_OVER}`;
+      const qEl = document.getElementById('poolQueueTxt');
+      qEl.textContent = queued > 0 ? `${queued} en attente ⚠️` : '0 en attente';
+      qEl.className = 'font-mono font-bold ' + (queued > 0 ? 'text-rose-400' : 'text-emerald-400');
+
+      const msg = document.getElementById('poolMsg');
+      if (queued > 0) {
+        msg.innerHTML = `🚨 <strong>Pool saturé (15/15) !</strong> ${queued} requête(s) attendent jusqu'à <code class="inline">pool_timeout=30s</code> avant de lever <code class="inline">TimeoutError</code>.`;
+      } else if (overUsed > 0) {
+        msg.innerHTML = `⚠️ <strong>Pic de charge :</strong> le pool déborde sur <code class="inline">max_overflow</code> (${overUsed} connexion(s) temporaire(s), fermée(s) à leur retour).`;
+      } else if (permUsed > 0) {
+        msg.innerHTML = `✅ <strong>Nominal :</strong> ${permUsed} connexion(s) active(s) dans le pool permanent, prêtes à être réutilisées après <code class="inline">close()</code>.`;
+      } else {
+        msg.innerHTML = `Les connexions ne sont <strong>pas pré-créées</strong> : elles s'ouvrent à la première demande puis sont réutilisées.`;
+      }
+    }
+
+    // ============== SLIDE 12 : GRAPHE BRANCHES ALEMBIC ==============
+    function setBranchView(mode) {
+      const merged = mode === 'merged';
+      document.getElementById('mergeEdges').style.opacity = merged ? '1' : '0';
+      document.getElementById('mergeNode').style.opacity = merged ? '1' : '0';
+      document.getElementById('headBadges').style.opacity = merged ? '0' : '1';
+      document.getElementById('btnBranchDiv').classList.toggle('btn-primary', !merged);
+      document.getElementById('btnBranchMerge').classList.toggle('btn-primary', merged);
+      document.getElementById('branchCmd').innerHTML = merged
+        ? `<span class="cm"># Fichier créé : down_revision = ('e5f6', 'g7h8')</span>
+$ alembic heads
+m9n0 (head)  <span class="cm"># ✅ 1 seul HEAD !</span>
+
+$ alembic upgrade head
+Running upgrade c3d4 -&gt; e5f6, ...
+Running upgrade c3d4 -&gt; g7h8, ...
+Running upgrade e5f6, g7h8 -&gt; m9n0, merge dev A &amp; B`
+        : `<span class="cm"># ❌ Erreur :</span>
+$ alembic upgrade head
+FAILED: Multiple head revisions are present...
+
+<span class="cm"># 🔍 Diagnostic &amp; résolution :</span>
+$ alembic heads          <span class="cm"># affiche e5f6 &amp; g7h8</span>
+$ alembic merge heads -m <span class="str">"merge dev A &amp; B"</span>
+$ alembic upgrade head   <span class="cm"># 1 seul HEAD ✅</span>`;
+    }
+
+    // ============== SLIDE 15 : QUIZ INTERACTIF ==============
+    const quizData = [
+      {
+        q: '1. Que fait session.flush() ?',
+        opts: ['Valide définitivement en BD', 'Envoie le SQL dans la transaction ouverte (annulable)', 'Crée une nouvelle table Alembic'],
+        ans: 1,
+        exp: 'flush() envoie INSERT/UPDATE/DELETE dans la transaction ouverte (récupère les id), mais seul commit() rend les changements définitifs.'
+      },
+      {
+        q: '2. Quelle stratégie charger pour une relation 1:N (list[Order]) ?',
+        opts: ['lazy="select" dans une boucle', 'joinedload() sans .unique()', 'selectinload()'],
+        ans: 2,
+        exp: 'selectinload() émet un SELECT ... WHERE id IN (...) sans dupliquer les lignes parentes ni créer de produit cartésien.'
+      },
+      {
+        q: '3. Quelle erreur survient après commit() en async sans expire_on_commit=False ?',
+        opts: ['MissingGreenlet', 'IntegrityError', 'MultipleHeadsError'],
+        ans: 0,
+        exp: 'Lire un attribut expiré déclenche un lazy load hors contexte await, ce qui lève MissingGreenlet.'
+      },
+      {
+        q: '4. Quelles valeurs par défaut pour QueuePool (pool_size / max_overflow) ?',
+        opts: ['10 / 20', '5 / 10', '1 / 0'],
+        ans: 1,
+        exp: 'create_engine() configure par défaut QueuePool(pool_size=5, max_overflow=10, pool_timeout=30, pool_recycle=-1).'
+      },
+      {
+        q: '5. Que génère alembic --autogenerate lors du renommage d\'une colonne ?',
+        opts: ['Un ALTER TABLE RENAME COLUMN automatique', 'Un ajout + suppression (à corriger à la main !)', 'Il refuse de générer la migration'],
+        ans: 1,
+        exp: 'autogenerate ne détecte pas les renommages : il faut toujours relire le script et utiliser alter_column(..., new_column_name=...).'
+      },
+      {
+        q: '6. Comment créer un index PostgreSQL CONCURRENTLY dans Alembic ?',
+        opts: ['Dans la transaction normale', 'Dans with op.get_context().autocommit_block():', 'Avec op.bulk_insert()'],
+        ans: 1,
+        exp: 'PostgreSQL interdit CREATE INDEX CONCURRENTLY dans un bloc transactionnel : autocommit_block() est requis.'
+      }
+    ];
+
+    let quizAnswered = {};
+    function renderQuiz() {
+      const container = document.getElementById('quizContainer');
+      container.innerHTML = '';
+      quizData.forEach((item, qi) => {
+        const picked = quizAnswered[qi];
+        const card = document.createElement('div');
+        card.className = 'card space-y-2';
+        let optsHtml = item.opts.map((opt, oi) => {
+          let cls = 'btn w-full justify-start text-left text-xs py-1.5 px-2.5';
+          if (picked !== undefined) {
+            if (oi === item.ans) cls += ' border-emerald-500 bg-emerald-500/20 text-emerald-300';
+            else if (oi === picked) cls += ' border-rose-500 bg-rose-500/20 text-rose-300';
+          }
+          return `<button class="${cls}" ${picked !== undefined ? 'disabled' : ''} onclick="answerQuiz(${qi},${oi})">${opt}</button>`;
+        }).join('');
+        card.innerHTML = `
+          <div class="font-bold text-xs">${item.q}</div>
+          <div class="space-y-1">${optsHtml}</div>
+          ${picked !== undefined ? `<div class="text-[11px] pt-1 ${picked === item.ans ? 'text-emerald-400' : 'text-amber-400'}">${picked === item.ans ? '✅ Exact ! ' : '💡 '}${item.exp}</div>` : ''}
+        `;
+        container.appendChild(card);
+      });
+      const score = Object.entries(quizAnswered).filter(([qi, oi]) => quizData[qi].ans === oi).length;
+      document.getElementById('quizScore').textContent = `Score : ${score} / ${quizData.length}`;
+    }
+
+    function answerQuiz(qi, oi) {
+      if (quizAnswered[qi] !== undefined) return;
+      quizAnswered[qi] = oi;
+      renderQuiz();
+    }
+    function resetQuiz() { quizAnswered = {}; renderQuiz(); }
+
+    // ============== INIT ==============
+    simReset();
+    updateN1();
+    renderPool();
+    renderQuiz();
+
+    const hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
+    if (hashMatch) {
+      const target = parseInt(hashMatch[1], 10) - 1;
+      if (target >= 0 && target < slides.length) goToSlide(target, false);
+    } else {
+      goToSlide(0, false);
+    }
+  </script>
+</body>
+</html>
